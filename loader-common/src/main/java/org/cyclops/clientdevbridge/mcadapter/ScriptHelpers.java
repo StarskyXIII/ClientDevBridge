@@ -64,7 +64,7 @@ public class ScriptHelpers {
         BlockEntity blockEntity = blockEntity(x, y, z);
         return blockEntity == null
                 ? null
-                : blockEntity.saveWithoutMetadata(ClientState.requireLevel().registryAccess()).toString();
+                : blockEntity.saveWithoutMetadata().toString();
     }
 
     /**

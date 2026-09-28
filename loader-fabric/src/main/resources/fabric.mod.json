@@ -15,7 +15,7 @@
 
   "license": "${license}",
 
-  "accessWidener": "${mod_id}.accesswidener",
+  "mixins": ["clientdevbridge.mixins.json"],
 
   "environment": "client",
   "entrypoints": {

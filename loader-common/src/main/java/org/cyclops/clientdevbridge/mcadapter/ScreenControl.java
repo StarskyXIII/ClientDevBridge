@@ -72,11 +72,11 @@ public class ScreenControl {
         double distance = player.getEyePosition().distanceTo(aim.point());
         String block = net.minecraft.core.registries.BuiltInRegistries.BLOCK
                 .getKey(ClientState.requireLevel().getBlockState(aim.pos()).getBlock()).toString();
-        if (distance > player.blockInteractionRange()) {
+        if (distance > Minecraft.getInstance().gameMode.getPickRange()) {
             return String.format(
                     "Right-clicking %s at %s opened no screen. The player ended up %.1f blocks "
                             + "away, past the %.1f reach limit, so the server rejected the click.",
-                    block, aim.pos().toShortString(), distance, player.blockInteractionRange());
+                    block, aim.pos().toShortString(), distance, Minecraft.getInstance().gameMode.getPickRange());
         }
         return String.format(
                 "Right-clicking %s at %s (aimed at the %s side) opened no screen. The player is "
@@ -86,7 +86,7 @@ public class ScreenControl {
                         + "'clientdevbridge block %d %d %d --nbt' shows what is actually there; "
                         + "--face picks a different side.",
                 block, aim.pos().toShortString(), aim.face().getName(), distance,
-                player.blockInteractionRange(), aim.pos().getX(), aim.pos().getY(), aim.pos().getZ());
+                Minecraft.getInstance().gameMode.getPickRange(), aim.pos().getX(), aim.pos().getY(), aim.pos().getZ());
     }
 
 }

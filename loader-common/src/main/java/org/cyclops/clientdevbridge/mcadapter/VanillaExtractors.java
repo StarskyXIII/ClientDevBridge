@@ -12,6 +12,7 @@ import net.minecraft.client.gui.components.MultiLineTextWidget;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.tabs.TabNavigationBar;
 import net.minecraft.client.gui.components.Tooltip;
+import org.cyclops.clientdevbridge.mcadapter.mixin.SliderAccess;
 import org.cyclops.clientdevbridge.snapshot.ItemExtractors;
 import org.cyclops.clientdevbridge.snapshot.SnapshotExtractors;
 
@@ -54,7 +55,7 @@ public class VanillaExtractors {
         SnapshotExtractors.register(AbstractSliderButton.class, (slider, node) -> {
             // Normalised 0..1, which is the only representation the base class exposes; a subclass
             // knows how to map it onto its own units, but the snapshot deliberately does not guess.
-            node.value(slider.value);
+            node.value(((SliderAccess) slider).cdb$value());
             node.extra("kind", "slider");
         });
 
@@ -70,7 +71,7 @@ public class VanillaExtractors {
 
         SnapshotExtractors.register(AbstractScrollWidget.class, (widget, node) -> {
             node.extra("kind", "scrollWidget");
-            node.extra("scrollbarWidth", widget.scrollbarWidth());
+            node.extra("scrollbarWidth", 8);
         });
 
         SnapshotExtractors.register(StringWidget.class, (widget, node) ->
@@ -106,13 +107,15 @@ public class VanillaExtractors {
                         .getKey(((net.minecraft.world.item.BlockItem) stack.getItem()).getBlock()).toString()));
 
         ItemExtractors.register(net.minecraft.world.item.Item.class, (stack, details) -> {
-            net.minecraft.world.item.component.ItemContainerContents contents =
-                    stack.get(net.minecraft.core.component.DataComponents.CONTAINER);
+            net.minecraft.nbt.CompoundTag contents = stack.getTagElement("BlockEntityTag");
             if (contents != null) {
                 com.google.gson.JsonArray inside = new com.google.gson.JsonArray();
-                contents.nonEmptyStream().forEach(held -> inside.add(
-                        net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(held.getItem())
-                                + " x" + held.getCount()));
+                net.minecraft.nbt.ListTag items = contents.getList("Items", net.minecraft.nbt.Tag.TAG_COMPOUND);
+                for (int i = 0; i < items.size(); i++) {
+                    net.minecraft.world.item.ItemStack held = net.minecraft.world.item.ItemStack.of(items.getCompound(i));
+                    if (!held.isEmpty()) inside.add(net.minecraft.core.registries.BuiltInRegistries.ITEM
+                            .getKey(held.getItem()) + " x" + held.getCount());
+                }
                 details.add("contains", inside);
             }
             if (stack.isDamaged()) {

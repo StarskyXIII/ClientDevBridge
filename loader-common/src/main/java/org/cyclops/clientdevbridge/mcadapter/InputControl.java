@@ -9,9 +9,13 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import com.mojang.blaze3d.platform.Window;
+import org.cyclops.clientdevbridge.mcadapter.mixin.MouseAccess;
+import org.cyclops.clientdevbridge.mcadapter.mixin.KeyboardAccess;
+import org.lwjgl.glfw.GLFW;
 import org.cyclops.clientdevbridge.protocol.RpcException;
 
 import javax.annotation.Nullable;
+import org.cyclops.clientdevbridge.mcadapter.mixin.ContainerScreenAccess;
 
 /**
  * Delivers synthetic input.
@@ -38,31 +42,28 @@ public class InputControl {
      */
     public static double getMouseX() {
         Window window = Minecraft.getInstance().getWindow();
-        return Minecraft.getInstance().mouseHandler.xpos
-                * window.getGuiScaledWidth() / (double) window.getScreenWidth();
+        return guiCoordinate(Minecraft.getInstance().mouseHandler.xpos(),
+                window.getGuiScaledWidth(), window.getScreenWidth());
     }
 
     public static double getMouseY() {
         Window window = Minecraft.getInstance().getWindow();
-        return Minecraft.getInstance().mouseHandler.ypos
-                * window.getGuiScaledHeight() / (double) window.getScreenHeight();
+        return guiCoordinate(Minecraft.getInstance().mouseHandler.ypos(),
+                window.getGuiScaledHeight(), window.getScreenHeight());
+    }
+
+    static double guiCoordinate(double position, int guiSize, int screenSize) {
+        if (guiSize <= 0 || screenSize <= 0 || !Double.isFinite(position)) return -1;
+        double coordinate = position * guiSize / screenSize;
+        return Double.isFinite(coordinate) ? coordinate : -1;
     }
 
     public static void mouseMove(double x, double y) {
-        // Minecraft recomputes hover state every frame from MouseHandler's own position, so it has
-        // to be written directly. Asking GLFW to move the cursor does not work: it is ignored while
-        // the window is not focused, which it never is under a virtual display. Without this the
-        // hovered slot, the hover highlight and any rendered tooltip keep tracking wherever the
-        // pointer physically is, and a screenshot shows that rather than what was asked for.
         Minecraft minecraft = Minecraft.getInstance();
         Window window = minecraft.getWindow();
-        minecraft.mouseHandler.xpos = x * (double) window.getScreenWidth() / window.getGuiScaledWidth();
-        minecraft.mouseHandler.ypos = y * (double) window.getScreenHeight() / window.getGuiScaledHeight();
-
-        Screen screen = ClientState.screen();
-        if (screen != null) {
-            screen.mouseMoved(x, y);
-        }
+        ((MouseAccess) minecraft.mouseHandler).cdb$move(window.getWindow(),
+                x * window.getScreenWidth() / window.getGuiScaledWidth(),
+                y * window.getScreenHeight() / window.getGuiScaledHeight());
     }
 
     /**
@@ -80,8 +81,14 @@ public class InputControl {
             return true;
         }
         mouseMove(x, y);
-        screen.mouseClicked(x, y, button);
-        screen.mouseReleased(x, y, button);
+        Minecraft minecraft = Minecraft.getInstance();
+        MouseAccess mouse = (MouseAccess) minecraft.mouseHandler;
+        long window = minecraft.getWindow().getWindow();
+        try {
+            mouse.cdb$press(window, button, GLFW.GLFW_PRESS, 0);
+        } finally {
+            mouse.cdb$press(window, button, GLFW.GLFW_RELEASE, 0);
+        }
         return false;
     }
 
@@ -158,7 +165,7 @@ public class InputControl {
         // its hover highlight from the real pointer position, so a screenshot taken afterwards would
         // otherwise show the highlight somewhere else entirely.
         Slot slot = menu.slots.get(slotId);
-        mouseMove(screen.leftPos + slot.x + 8, screen.topPos + slot.y + 8);
+        mouseMove(((ContainerScreenAccess) screen).cdb$leftPos() + slot.x + 8, ((ContainerScreenAccess) screen).cdb$topPos() + slot.y + 8);
 
         // Which enum names the operation moved in Minecraft 26; SlotInput is where that lives.
         try {
@@ -186,8 +193,8 @@ public class InputControl {
     public static int slotAt(double x, double y) {
         AbstractContainerScreen<?> screen = requireContainerScreen();
         for (Slot slot : screen.getMenu().slots) {
-            double left = screen.leftPos + slot.x;
-            double top = screen.topPos + slot.y;
+            double left = ((ContainerScreenAccess) screen).cdb$leftPos() + slot.x;
+            double top = ((ContainerScreenAccess) screen).cdb$topPos() + slot.y;
             if (x >= left && x < left + 16 && y >= top && y < top + 16) {
                 return slot.index;
             }
@@ -210,25 +217,21 @@ public class InputControl {
 
     public static void mouseDrag(double fromX, double fromY, double toX, double toY, int button, int steps) {
         Screen screen = requireScreenFor("dragging");
-        if (steps < 1) {
-            throw RpcException.invalidParams("Parameter 'steps' must be at least 1, but was " + steps);
-        }
+        if (steps < 1) throw RpcException.invalidParams("Parameter 'steps' must be at least 1, but was " + steps);
+        Minecraft minecraft = Minecraft.getInstance();
+        MouseAccess mouse = (MouseAccess) minecraft.mouseHandler;
+        long window = minecraft.getWindow().getWindow();
         mouseMove(fromX, fromY);
-        screen.mouseClicked(fromX, fromY, button);
-
-        double previousX = fromX;
-        double previousY = fromY;
-        for (int step = 1; step <= steps; step++) {
-            double progress = (double) step / steps;
-            double x = fromX + (toX - fromX) * progress;
-            double y = fromY + (toY - fromY) * progress;
-            screen.mouseDragged(x, y, button, x - previousX, y - previousY);
-            previousX = x;
-            previousY = y;
+        try {
+            mouse.cdb$press(window, button, GLFW.GLFW_PRESS, 0);
+            for (int i = 1; i <= steps; i++) {
+                if (minecraft.screen != screen) throw RpcException.illegalState("Screen changed during drag");
+                double fraction = i / (double) steps;
+                mouseMove(fromX + (toX - fromX) * fraction, fromY + (toY - fromY) * fraction);
+            }
+        } finally {
+            mouse.cdb$press(window, button, GLFW.GLFW_RELEASE, 0);
         }
-
-        mouseMove(toX, toY);
-        screen.mouseReleased(toX, toY, button);
     }
 
     public static void scroll(double x, double y, double deltaX, double deltaY) {
@@ -240,7 +243,8 @@ public class InputControl {
             return;
         }
         mouseMove(x, y);
-        screen.mouseScrolled(x, y, deltaX, deltaY);
+        Minecraft minecraft = Minecraft.getInstance();
+        ((MouseAccess) minecraft.mouseHandler).cdb$scroll(minecraft.getWindow().getWindow(), deltaX, deltaY);
     }
 
     /**
@@ -254,11 +258,14 @@ public class InputControl {
         if (screen != null && key.getType() == InputConstants.Type.KEYSYM) {
             int keyCode = key.getValue();
             switch (action) {
-                case "press" -> screen.keyPressed(keyCode, -1, modifiers);
-                case "release" -> screen.keyReleased(keyCode, -1, modifiers);
+                case "press" -> nativeKey(keyCode, GLFW.GLFW_PRESS, modifiers);
+                case "release" -> nativeKey(keyCode, GLFW.GLFW_RELEASE, modifiers);
                 default -> {
-                    screen.keyPressed(keyCode, -1, modifiers);
-                    screen.keyReleased(keyCode, -1, modifiers);
+                    try {
+                        nativeKey(keyCode, GLFW.GLFW_PRESS, modifiers);
+                    } finally {
+                        nativeKey(keyCode, GLFW.GLFW_RELEASE, modifiers);
+                    }
                 }
             }
             return;
@@ -293,11 +300,19 @@ public class InputControl {
 
     public static void type(String text) {
         Screen screen = requireScreenFor("typing");
-        text.codePoints().forEach(codePoint -> {
-            for (char character : Character.toChars(codePoint)) {
-                screen.charTyped(character, 0);
-            }
+        Minecraft minecraft = Minecraft.getInstance();
+        KeyboardAccess keyboard = (KeyboardAccess) minecraft.keyboardHandler;
+        long window = minecraft.getWindow().getWindow();
+        text.codePoints().forEach(point -> {
+            if (minecraft.screen != screen) throw RpcException.illegalState("Screen changed during typing");
+            keyboard.cdb$type(window, point, 0);
         });
+    }
+
+    private static void nativeKey(int key, int action, int modifiers) {
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.keyboardHandler.keyPress(minecraft.getWindow().getWindow(), key,
+                GLFW.glfwGetKeyScancode(key), action, modifiers);
     }
 
     private static Screen requireScreenFor(String what) {

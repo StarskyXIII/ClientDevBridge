@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import org.cyclops.clientdevbridge.protocol.Json;
 
 import javax.annotation.Nullable;
+import org.cyclops.clientdevbridge.mcadapter.mixin.ContainerScreenAccess;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -132,8 +133,8 @@ public class TooltipCapture {
     @Nullable
     private static Slot slotAt(AbstractContainerScreen<?> screen, double x, double y) {
         for (Slot slot : screen.getMenu().slots) {
-            double slotX = screen.leftPos + slot.x;
-            double slotY = screen.topPos + slot.y;
+            double slotX = ((ContainerScreenAccess) screen).cdb$leftPos() + slot.x;
+            double slotY = ((ContainerScreenAccess) screen).cdb$topPos() + slot.y;
             if (x >= slotX && x < slotX + 16 && y >= slotY && y < slotY + 16 && slot.isActive()) {
                 return slot;
             }

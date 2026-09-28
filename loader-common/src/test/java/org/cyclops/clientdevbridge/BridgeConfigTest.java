@@ -35,7 +35,8 @@ class BridgeConfigTest {
     @Test
     void resolvesTheProjectDirectoryToAnAbsolutePath() {
         assertTrue(BridgeConfig.parseProjectDir("/tmp/../tmp/project").isAbsolute());
-        assertEquals("/tmp/project", BridgeConfig.parseProjectDir("/tmp/../tmp/project").toString());
+        assertEquals(java.nio.file.Path.of("/tmp/project").toAbsolutePath(),
+                BridgeConfig.parseProjectDir("/tmp/../tmp/project"));
         assertTrue(BridgeConfig.parseProjectDir(null).isAbsolute());
     }
 

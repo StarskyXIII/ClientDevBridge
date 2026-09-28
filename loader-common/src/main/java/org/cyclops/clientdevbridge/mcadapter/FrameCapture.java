@@ -42,7 +42,7 @@ public class FrameCapture {
         // Hop a frame first, so the buffer read was rendered after the request arrived.
         return ClientThread.<NativeImage>submitAfterFrame(() -> transform(grab(), region, scale))
                 // PNG encoding is CPU work on an off-heap buffer, so it happens off the render thread.
-                .thenApply(image -> {
+                .thenApplyAsync(image -> {
                     int width = image.getWidth();
                     int height = image.getHeight();
                     return new Png(encodeAndClose(image), width, height);

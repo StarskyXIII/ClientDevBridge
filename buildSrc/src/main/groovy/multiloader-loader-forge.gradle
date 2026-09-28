@@ -1,0 +1,30 @@
+plugins {
+    id 'multiloader-loader'
+    id 'net.minecraftforge.gradle'
+    id 'net.minecraftforge.renamer'
+}
+minecraft { mappings 'official', minecraft_version }
+repositories {
+    minecraft.mavenizer(it)
+    maven(fg.forgeMaven)
+    maven(fg.minecraftLibsMaven)
+}
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${minecraft_version}-${forge_version}")
+    annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
+}
+renamer {
+    enableMixinRefmaps {
+        config('clientdevbridge.mixins.json')
+        refMap = 'clientdevbridge.refmap.json'
+    }
+}
+renamer.mappings.from(minecraft.dependency.toSrgFile)
+tasks.named('jar', Jar) {
+    manifest { attributes 'MixinConfigs': 'clientdevbridge.mixins.json' }
+}
+def productionJar = renamer.classes(tasks.named('jar', Jar)) { archiveClassifier = 'production' }
+tasks.build { dependsOn productionJar }
+publishing.publications.named('maven') {
+    artifacts = [productionJar, tasks.sourcesJar, tasks.javadocJar]
+}

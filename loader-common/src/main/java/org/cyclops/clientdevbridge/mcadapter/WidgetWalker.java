@@ -16,7 +16,9 @@ import org.cyclops.clientdevbridge.protocol.Json;
 import org.cyclops.clientdevbridge.snapshot.SnapshotExtractors;
 import org.cyclops.clientdevbridge.snapshot.SnapshotNode;
 
+import org.cyclops.clientdevbridge.mcadapter.mixin.ScreenAccess;
 import javax.annotation.Nullable;
+import org.cyclops.clientdevbridge.mcadapter.mixin.ContainerScreenAccess;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
@@ -168,8 +170,7 @@ public class WidgetWalker {
                     abstractWidget.getWidth(), abstractWidget.getHeight()));
             Component message = abstractWidget.getMessage();
             node.message(message == null ? null : message.getString());
-            node.extra("component", message == null ? null : Component.Serializer.toJson(message,
-                    ClientState.registryAccess()));
+            node.extra("component", message == null ? null : Component.Serializer.toJson(message));
             node.narration(narrationOf(abstractWidget));
             node.flags(abstractWidget.visible, abstractWidget.isActive(),
                     abstractWidget.isFocused(), abstractWidget.isHovered());
@@ -271,7 +272,7 @@ public class WidgetWalker {
 
     @SuppressWarnings("unchecked")
     private static List<Renderable> renderables(Screen screen) {
-        return (List<Renderable>) (List<?>) screen.renderables;
+        return ((ScreenAccess) screen).cdb$renderables();
     }
 
     /**
@@ -281,19 +282,19 @@ public class WidgetWalker {
     private static JsonObject describeContainer(AbstractContainerScreen<?> screen) {
         JsonObject container = Json.object();
         container.addProperty("menuClass", screen.getMenu().getClass().getName());
-        container.addProperty("leftPos", screen.leftPos);
-        container.addProperty("topPos", screen.topPos);
-        container.addProperty("imageWidth", screen.imageWidth);
-        container.addProperty("imageHeight", screen.imageHeight);
+        container.addProperty("leftPos", ((ContainerScreenAccess) screen).cdb$leftPos());
+        container.addProperty("topPos", ((ContainerScreenAccess) screen).cdb$topPos());
+        container.addProperty("imageWidth", ((ContainerScreenAccess) screen).cdb$imageWidth());
+        container.addProperty("imageHeight", ((ContainerScreenAccess) screen).cdb$imageHeight());
         container.add("carried", PlayerControl.describeStack(-1, screen.getMenu().getCarried()));
 
-        Slot hovered = screen.hoveredSlot;
+        Slot hovered = ((ContainerScreenAccess) screen).cdb$hoveredSlot();
         JsonArray slots = new JsonArray();
         for (Slot slot : screen.getMenu().slots) {
             JsonObject slotObject = PlayerControl.describeStack(slot.index, slot.getItem());
             // Absolute GUI-space coordinates: slot.x/y are relative to the container's top-left.
-            slotObject.addProperty("x", screen.leftPos + slot.x);
-            slotObject.addProperty("y", screen.topPos + slot.y);
+            slotObject.addProperty("x", ((ContainerScreenAccess) screen).cdb$leftPos() + slot.x);
+            slotObject.addProperty("y", ((ContainerScreenAccess) screen).cdb$topPos() + slot.y);
             slotObject.addProperty("hovered", hovered != null && hovered.index == slot.index);
             slots.add(slotObject);
         }

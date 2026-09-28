@@ -11,7 +11,6 @@ import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.storage.LevelStorageSource;
-import org.cyclops.clientdevbridge.ClientDevBridge;
 import org.cyclops.clientdevbridge.protocol.RpcException;
 
 import javax.annotation.Nullable;
@@ -98,7 +97,7 @@ public class WorldControl {
         if (minecraft.level != null) {
             minecraft.level.disconnect();
         }
-        minecraft.disconnect();
+        minecraft.clearLevel();
         minecraft.setScreen(null);
     }
 
@@ -139,7 +138,7 @@ public class WorldControl {
     public static void copyTemplate(Path templatesRoot, String template, String worldName) {
         requireTemplate(templatesRoot, template);
         Path source = templatesRoot.resolve(template);
-        Path target = levelSource().getLevelPath(worldName);
+        Path target = levelSource().getBaseDir().resolve(worldName);
         try {
             copyRecursively(source, target);
         } catch (IOException e) {
@@ -183,8 +182,7 @@ public class WorldControl {
                 name,
                 settings,
                 options,
-                WorldControl::flatDimensions,
-                null);
+                WorldControl::flatDimensions);
     }
 
     private static net.minecraft.world.level.levelgen.WorldDimensions flatDimensions(RegistryAccess registryAccess) {
@@ -211,8 +209,7 @@ public class WorldControl {
 
     public static void load(String name) {
         requireExists(name);
-        Minecraft.getInstance().createWorldOpenFlows().openWorld(name, () ->
-                ClientDevBridge.LOGGER.warn("Failed to open world {}", name));
+        Minecraft.getInstance().createWorldOpenFlows().loadLevel(new net.minecraft.client.gui.screens.TitleScreen(), name);
     }
 
     /**

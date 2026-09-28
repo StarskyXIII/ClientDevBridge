@@ -29,7 +29,7 @@ public class WorldQuery {
             return "";
         }
         try {
-            return blockEntity.saveWithoutMetadata(ClientState.requireLevel().registryAccess()).toString();
+            return blockEntity.saveWithoutMetadata().toString();
         } catch (Throwable e) {
             // A block entity that refuses to serialise should not fail the interaction that only
             // wanted to know whether it had changed.
@@ -63,14 +63,14 @@ public class WorldQuery {
             // identically, so an agent cannot check its own setup.
             JsonObject details = Json.object();
             BlockExtractors.apply(blockEntity, details);
-            if (!details.isEmpty()) {
+            if (details.size() != 0) {
                 entityObject.add("details", details);
             }
             if (includeNbt) {
                 // The client only has whatever the server chose to sync, which for most block
                 // entities is the update tag rather than the full save data.
                 entityObject.addProperty("nbt", blockEntity
-                        .saveWithoutMetadata(ClientState.requireLevel().registryAccess()).toString());
+                        .saveWithoutMetadata().toString());
             }
             result.add("blockEntity", entityObject);
         }

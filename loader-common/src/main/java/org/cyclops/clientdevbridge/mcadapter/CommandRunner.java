@@ -147,7 +147,7 @@ public class CommandRunner {
         // value, so this is the only way to learn whether the command actually did anything.
         boolean[] success = { false };
         int[] value = { 0 };
-        source = source.withCallback((succeeded, result) -> {
+        source = source.withCallback((context, succeeded, result) -> {
             success[0] = succeeded;
             value[0] = result;
         });

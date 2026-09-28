@@ -3,6 +3,7 @@ build/
 .gradle/
 run/
 runs/
+logs/
 
 # The Flopper checkout scripts/e2e.sh clones on demand
 e2e/flopper/

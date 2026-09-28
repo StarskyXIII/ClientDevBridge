@@ -34,18 +34,33 @@ public class ClientThread {
         });
     }
 
-    /**
-     * Runs the supplier on the client thread, one rendered frame later than {@link #submit}.
-     *
-     * {@code Minecraft#runTick} drains its scheduled tasks <em>before</em> rendering, so a task
-     * submitted now observes the framebuffer of the previous frame. Hopping once more means the
-     * frame in the buffer is one that was rendered after the request arrived, which is what makes
-     * a screenshot reflect the input that preceded it.
-     */
+    private static final java.util.List<Runnable> FRAME_PENDING = new java.util.ArrayList<>();
+    private static final java.util.Deque<java.util.List<Runnable>> FRAME_BATCHES = new java.util.ArrayDeque<>();
+
     public static <T> CompletableFuture<T> submitAfterFrame(Supplier<T> supplier) {
-        return Minecraft.getInstance()
-                .submit(() -> null)
-                .thenCompose(ignored -> Minecraft.getInstance().submit(supplier));
+        CompletableFuture<T> future = new CompletableFuture<>();
+        synchronized (FRAME_PENDING) {
+            FRAME_PENDING.add(() -> {
+                try {
+                    future.complete(supplier.get());
+                } catch (Throwable error) {
+                    future.completeExceptionally(error);
+                }
+            });
+        }
+        return future;
+    }
+
+    public static void beginFrame() {
+        synchronized (FRAME_PENDING) {
+            FRAME_BATCHES.push(java.util.List.copyOf(FRAME_PENDING));
+            FRAME_PENDING.clear();
+        }
+    }
+
+    public static void endFrame() {
+        java.util.List<Runnable> actions = FRAME_BATCHES.pop();
+        for (Runnable action : actions) action.run();
     }
 
     public static boolean isOnClientThread() {

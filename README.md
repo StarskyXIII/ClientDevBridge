@@ -1,5 +1,38 @@
 # ClientDevBridge
 
+This branch is a local Minecraft **1.20.1 backport** for Forge 47.4.23 and Fabric
+Loader 0.19.5 / Fabric API 0.92.12. It retains upstream protocol 1. Use Java 17 to
+run the game; the build was validated with JDK 25 and a Java 17 compilation toolchain.
+
+Run `./gradlew build`. Install the Forge `*-production.jar` or the Fabric jar
+without a classifier from the corresponding loader's `build/libs` directory in an
+isolated Prism instance. Add `-Dclientdevbridge.enabled=true` and optionally
+`-Dclientdevbridge.port=25599` to that instance's Java arguments. The transport
+remains local to the computer and is disabled by default.
+
+The backport's real-client suite uses:
+
+```bash
+CDB_PRISM_MANIFEST=path/to/manifest.json ./scripts/e2e.sh forge
+```
+
+Use `fabric` for that loader. `CDB_NODE` can select a Node.js executable with the
+built-in WebSocket API. The manifest supplies `launcher`, `instance`,
+`gameDir`, `port`, `loader`, `mcVersion`, `world`, `output`, and a `mods` array of
+`file` / `sha256` records. Use an isolated instance named `PT Bridge1201 ...` and a
+disposable world named `CDB-E2E-...`; the suite resets that world. It verifies the
+installed jars before launch and records results, screenshots and normal shutdown.
+
+The tested scope is native input, container snapshots and tooltips, NBT inventory
+data, directed block interactions, world reset/load/leave, and capture after a
+completed render. Synthetic modifiers do not change GLFW's physical key state;
+use `input.slotClick` with `quick_move` for that explicit container operation.
+An unavailable mouse coordinate is reported as `-1`, including while the window
+is minimized. `window.resize` restores a minimized window before resizing it.
+The `components` field carries item NBT on 1.20.1. CLI automatic injection,
+Groovy eval and hot swapping are outside this backport's validated scope. The
+upstream instructions below describe its supported newer-version workflow.
+
 [![CI](https://github.com/CyclopsMC/ClientDevBridge/actions/workflows/ci.yml/badge.svg)](https://github.com/CyclopsMC/ClientDevBridge/actions/workflows/ci.yml)
 
 Drive a Minecraft **dev client** from the shell, so a coding agent can launch it, click through it,

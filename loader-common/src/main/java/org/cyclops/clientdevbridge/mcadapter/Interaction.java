@@ -60,7 +60,7 @@ public class Interaction {
             throw RpcException.illegalState("There is no game mode yet; the world is still loading.");
         }
         double distance = player.getEyePosition().distanceTo(aim.point());
-        double reach = player.blockInteractionRange();
+        double reach = Minecraft.getInstance().gameMode.getPickRange();
         if (distance > reach) {
             throw RpcException.illegalState(String.format(
                     "The aimed point on the block at %s is %.1f blocks away but the reach limit is "
@@ -90,7 +90,7 @@ public class Interaction {
     public static boolean approach(Aim aim) {
         LocalPlayer player = ClientState.requirePlayer();
         if (!aim.isDirected()
-                && player.getEyePosition().distanceTo(aim.point()) <= player.blockInteractionRange() - REACH_MARGIN) {
+                && player.getEyePosition().distanceTo(aim.point()) <= Minecraft.getInstance().gameMode.getPickRange() - REACH_MARGIN) {
             aim(aim);
             return false;
         }

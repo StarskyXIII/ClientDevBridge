@@ -12,12 +12,20 @@
 # rendering gives golden screenshots something meaningful to catch. It cannot be built without
 # package credentials, though, so the fixture is what keeps this runnable everywhere.
 #
-# Usage: scripts/e2e.sh [neoforge|fabric]
+# Usage: scripts/e2e.sh [forge|fabric]
 
 set -euo pipefail
 
-LOADER="${1:-neoforge}"
+LOADER="${1:-forge}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -n "${CDB_PRISM_MANIFEST:-}" ]]; then
+  exec "${CDB_NODE:-node}" "$ROOT/scripts/e2e-prism.mjs" "$CDB_PRISM_MANIFEST" "$LOADER"
+fi
+if [[ "$(sed -n 's/^minecraft_version=//p' "$ROOT/gradle.properties" | tr -d '\r')" == "1.20.1" ]]; then
+  echo "Set CDB_PRISM_MANIFEST to an isolated Prism test instance manifest for this backport." >&2
+  exit 2
+fi
+
 FLOPPER_BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)"
 FLOPPER_DIR="$ROOT/e2e/flopper"
 # A port only when one was asked for. Left to itself the CLI takes the first free one, which is
