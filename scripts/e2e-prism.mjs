@@ -123,6 +123,19 @@ async function command(command) {
   assert.match(result.thread, /Server thread/);
   return result;
 }
+async function expectBlock(pos, expected) {
+  const deadline = performance.now() + 2000;
+  let block;
+  do {
+    const remaining = Math.max(1, Math.ceil(deadline - performance.now()));
+    ({block} = await call('world.block', pos, remaining));
+    if (block === expected) return;
+    const delay = Math.min(100, deadline - performance.now());
+    if (delay <= 0) break;
+    await sleep(delay);
+  } while (performance.now() < deadline);
+  assert.equal(block, expected, `Client block at ${pos.x},${pos.y},${pos.z} did not sync to ${expected}`);
+}
 async function shot(name, params = {}) {
   const result = await call('screenshot', params);
   const bytes = Buffer.from(result.png, 'base64');
@@ -215,7 +228,7 @@ try {
     await command('setblock 0 4 2 minecraft:crafting_table');
     await command('setblock 2 4 2 minecraft:chest');
     await command('give @s minecraft:diamond 5');
-    assert.equal((await call('world.block', {x: 0, y: 4, z: 2})).block, 'minecraft:crafting_table');
+    await expectBlock({x: 0, y: 4, z: 2}, 'minecraft:crafting_table');
     return result;
   });
   await check('native-block-open-snapshot-tooltip-click', async () => {
@@ -374,7 +387,11 @@ try {
       }
       await call('world.leave', {}, 60000);
       await ticks();
-      const buttons = nodes(await snap()).filter(n => n.extra?.component && JSON.parse(n.extra.component)?.translate === 'menu.quit');
+      const buttons = nodes(await snap()).filter(n => {
+        const raw = n.extra?.component;
+        const component = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        return component?.translate === 'menu.quit';
+      });
       assert.equal(buttons.length, 1, 'Expected title quit button');
       try {await clickNode(bridge, buttons[0]);} catch (error) {
         if (!String(error).includes('connection closed')) throw error;
