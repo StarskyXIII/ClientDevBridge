@@ -5,10 +5,12 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.cyclops.clientdevbridge.Reference;
 
+import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * NeoForge side of {@link IClientHooks}.
@@ -50,8 +52,14 @@ public class ClientHooksNeoForge implements IClientHooks {
     @Override
     public Map<String, LoadedMod> getLoadedMods() {
         Map<String, LoadedMod> mods = new LinkedHashMap<>();
-        ModList.get().getMods().forEach(info -> mods.put(info.getModId(),
-                new LoadedMod(info.getVersion().toString(), info.getOwningFile().getFile().getFilePath())));
+        ModList.get().getMods().forEach(info -> {
+            Path path = Optional.ofNullable(info.getOwningFile())
+                    .map(owner -> owner.getFile())
+                    .map(file -> file.getFilePath())
+                    .filter(candidate -> candidate.getFileSystem() == FileSystems.getDefault())
+                    .orElse(null);
+            mods.put(info.getModId(), new LoadedMod(info.getVersion().toString(), path));
+        });
         return mods;
     }
 

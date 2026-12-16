@@ -21,14 +21,23 @@ if (process.env.CDB_PRISM_MOCK) {
     loader: manifest.loader, mcVersion: manifest.mcVersion, ready: true};
   const jar = manifest.mods[0];
   let connections = 0;
-  childProcess.spawn = () => {
+  childProcess.spawn = (_file, _args, {detached}) => {
+    const windows = process.platform === 'win32';
+    assert.equal(detached, !windows);
     const launcher = new EventEmitter();
-    launcher.unref = () => {};
-    launcher.exitCode = 0;
+    launcher.unref = () => assert(!windows, 'The Windows helper must stay referenced until exit');
+    launcher.exitCode = scenario === 'helper-exit' ? 1 : 0;
+    if (scenario === 'helper-exit') {
+      queueMicrotask(() => launcher.emit('exit', 1, null));
+      return launcher;
+    }
     mkdirSync(path.join(manifest.gameDir, 'logs'), {recursive: true});
     writeFileSync(path.join(manifest.gameDir, 'logs/latest.log'), 'Fixture started');
     net.createServer(socket => socket.destroy()).listen(manifest.port, '127.0.0.1',
-      () => launcher.emit('spawn')).unref();
+      () => {
+        launcher.emit('spawn');
+        if (windows) launcher.emit('exit', 0, null);
+      }).unref();
     return launcher;
   };
   syncBuiltinESMExports();
@@ -83,7 +92,8 @@ if (process.env.CDB_PRISM_MOCK) {
     ['capability', 'Missing capability', []],
     ['hash', 'Live mod path and SHA-256 did not match', ['bridge.identity']],
     ['path', 'Live mod path and SHA-256 did not match', ['bridge.identity']],
-    ['reconnect', 'Live mod path and SHA-256 did not match', ['bridge.identity', 'status', 'eval', 'bridge.identity']]
+    ['reconnect', 'Live mod path and SHA-256 did not match', ['bridge.identity', 'status', 'eval', 'bridge.identity']],
+    ...(process.platform === 'win32' ? [['helper-exit', 'Prism launcher exited with code 1', []]] : [])
   ]) {
     test(`refuses mutating cleanup after failed ${scenario} verification`, async t => {
       const gameDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cdb-prism-mock-'));

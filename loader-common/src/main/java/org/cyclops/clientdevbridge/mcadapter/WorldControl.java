@@ -100,6 +100,7 @@ public class WorldControl {
     public static void leave() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level != null) {
+            // In 26.1.2 this calls halt(false) on the integrated server before waiting for it.
             minecraft.disconnectWithProgressScreen();
         }
         minecraft.setScreen(null);
