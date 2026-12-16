@@ -21,6 +21,27 @@ if (process.env.CDB_PRISM_MOCK) {
     loader: manifest.loader, mcVersion: manifest.mcVersion, ready: true};
   const jar = manifest.mods[0];
   let connections = 0;
+  let blockReads = 0;
+  let frames = 0;
+  const quit = {translate: 'menu.quit'};
+  const screen = {root: {
+    active: true, bounds: {x: 10, y: 20, w: 40, h: 10},
+    extra: {component: scenario === 'quit-object' ? quit : JSON.stringify(quit)}
+  }};
+  const png = Buffer.alloc(20001);
+  png.write('PNG', 1);
+  png.writeUInt32BE(854, 16);
+  png.writeUInt32BE(480, 20);
+  const rpcResults = {
+    'window.resize': {},
+    'wait.ticks': {},
+    'screenshot': {png: png.toString('base64'), width: 854, height: 480,
+      guiScale: 2, guiWidth: 427, guiHeight: 240, pixelWidth: 854, pixelHeight: 480},
+    'world.reset': {world: manifest.world},
+    'world.command': {success: true, thread: 'Server thread'},
+    'world.leave': {},
+    'screen.snapshot': screen
+  };
   childProcess.spawn = (_file, _args, {detached}) => {
     const windows = process.platform === 'win32';
     assert.equal(detached, !windows);
@@ -67,9 +88,18 @@ if (process.env.CDB_PRISM_MOCK) {
             sha256: badHash ? '0'.repeat(64) : jar.sha256
           }}}});
         } else if (method === 'status') {
-          this.message({id, result: {gameDir: manifest.gameDir, loaded: true}});
+          this.message({id, result: {gameDir: manifest.gameDir, loaded: true,
+            frame: ++frames, window: {iconified: false, framebuffer: [854, 480]}}});
         } else if (method === 'eval' && scenario === 'reconnect') {
           this.close();
+        } else if (method === 'eval') {
+          this.message({id, error: {code: -32003, message: 'Disabled in fixture'}});
+        } else if (method === 'world.block' && scenario === 'delayed-block') {
+          this.message({id, result: {block: ++blockReads === 1 ? 'minecraft:air' : 'minecraft:crafting_table'}});
+        } else if (method === 'input.mouseClick') {
+          this.message({id, error: {code: -32601, message: 'Fixture recorded Quit click'}});
+        } else if (Object.hasOwn(rpcResults, method) && !(scenario === 'quit-object' && method === 'window.resize')) {
+          this.message({id, result: rpcResults[method]});
         } else {
           this.message({id, error: {code: -32601, message: 'Unexpected mock RPC'}});
         }
@@ -88,14 +118,23 @@ if (process.env.CDB_PRISM_MOCK) {
   };
 } else {
   const execFile = promisify(childProcess.execFile);
-  for (const [scenario, expected, methods] of [
+  const cleanup = ['world.leave', 'wait.ticks', 'screen.snapshot', 'input.mouseClick'];
+  for (const [scenario, expected, methods, description] of [
     ['capability', 'Missing capability', []],
     ['hash', 'Live mod path and SHA-256 did not match', ['bridge.identity']],
     ['path', 'Live mod path and SHA-256 did not match', ['bridge.identity']],
     ['reconnect', 'Live mod path and SHA-256 did not match', ['bridge.identity', 'status', 'eval', 'bridge.identity']],
-    ...(process.platform === 'win32' ? [['helper-exit', 'Prism launcher exited with code 1', []]] : [])
+    ...(process.platform === 'win32' ? [['helper-exit', 'Prism launcher exited with code 1', []]] : []),
+    ['quit-object', 'Fixture recorded Quit click',
+      ['bridge.identity', 'status', 'eval', 'status', 'window.resize', ...cleanup],
+      'clicks Quit when the snapshot component is a parsed object'],
+    ['delayed-block', '{"check":"world-reset-and-server-command","status":"passed"}',
+      ['bridge.identity', 'status', 'eval', 'status', 'window.resize', 'wait.ticks', 'screenshot', 'status',
+        'world.reset', 'world.command', 'world.command', 'world.command', 'world.block', 'world.block',
+        'screen.open', ...cleanup],
+      'waits until the client sees the block placed by the server']
   ]) {
-    test(`refuses mutating cleanup after failed ${scenario} verification`, async t => {
+    test(description ?? `refuses mutating cleanup after failed ${scenario} verification`, async t => {
       const gameDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cdb-prism-mock-'));
       t.after(() => fs.rm(gameDir, {recursive: true, force: true}));
       const listener = net.createServer().listen(0, '127.0.0.1');
@@ -122,6 +161,12 @@ if (process.env.CDB_PRISM_MOCK) {
       assert.deepEqual(calls.map(call => call.method), methods);
       for (const call of calls.filter(call => call.method === 'bridge.identity')) {
         assert.deepEqual(call.params, {hashes: true});
+      }
+      if (scenario === 'quit-object') {
+        assert.deepEqual(calls.at(-1).params, {x: 30, y: 25, requireScreen: true});
+      }
+      for (const call of calls.filter(call => call.method === 'world.block')) {
+        assert.deepEqual(call.params, {x: 0, y: 4, z: 2});
       }
     });
   }
