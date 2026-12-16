@@ -46,6 +46,9 @@ public class WindowControl {
 
         Minecraft minecraft = Minecraft.getInstance();
         Window window = minecraft.getWindow();
+        if (WindowGuard.iconified(window)) {
+            GLFW.glfwRestoreWindow(window.getWindow());
+        }
         GLFW.glfwSetWindowSize(window.getWindow(),
                 screenCoordinates(width, window.getWidth(), window.getScreenWidth()),
                 screenCoordinates(height, window.getHeight(), window.getScreenHeight()));

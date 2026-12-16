@@ -38,14 +38,14 @@ public class InputControl {
      */
     public static double getMouseX() {
         Window window = Minecraft.getInstance().getWindow();
-        return Minecraft.getInstance().mouseHandler.xpos
-                * window.getGuiScaledWidth() / (double) window.getScreenWidth();
+        return InputCoordinates.guiCoordinate(Minecraft.getInstance().mouseHandler.xpos, window.getGuiScaledWidth(),
+                window.getScreenWidth(), WindowGuard.iconified(window));
     }
 
     public static double getMouseY() {
         Window window = Minecraft.getInstance().getWindow();
-        return Minecraft.getInstance().mouseHandler.ypos
-                * window.getGuiScaledHeight() / (double) window.getScreenHeight();
+        return InputCoordinates.guiCoordinate(Minecraft.getInstance().mouseHandler.ypos, window.getGuiScaledHeight(),
+                window.getScreenHeight(), WindowGuard.iconified(window));
     }
 
     public static void mouseMove(double x, double y) {
