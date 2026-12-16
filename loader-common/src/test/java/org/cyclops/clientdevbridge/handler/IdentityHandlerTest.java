@@ -6,6 +6,7 @@ import org.cyclops.clientdevbridge.mcadapter.IClientHooks;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -19,6 +20,24 @@ class IdentityHandlerTest {
 
     @TempDir
     Path gameDir;
+
+    @Test
+    void omitsPathAndHashForMissingBlankAndVirtualOrigins() throws Exception {
+        Path archive = this.gameDir.resolve("virtual.jar");
+        try (var zip = FileSystems.newFileSystem(archive, Map.of("create", "true"))) {
+            var mods = Map.of("missing", new IClientHooks.LoadedMod("1", null),
+                    "blank", new IClientHooks.LoadedMod("1", Path.of("")),
+                    "virtual", new IClientHooks.LoadedMod("1", zip.getPath("/mod.jar")));
+            BridgeConfig config = new BridgeConfig(true, false, 25599, this.gameDir);
+            JsonObject entries = IdentityHandler.payload(config, this.gameDir, "neoforge", "1.21.1",
+                    true, mods, true).getAsJsonObject("mods");
+            for (String id : mods.keySet()) {
+                JsonObject entry = entries.getAsJsonObject(id);
+                assertTrue(entry.get("path").isJsonNull(), id);
+                assertFalse(entry.has("sha256"), id);
+            }
+        }
+    }
 
     @Test
     void exposesProcessIdentityAndHashesOnlyModFilesOnRequest() throws Exception {

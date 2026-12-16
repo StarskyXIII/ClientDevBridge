@@ -10,6 +10,7 @@ import org.cyclops.clientdevbridge.protocol.Json;
 import org.cyclops.clientdevbridge.protocol.Params;
 
 import java.io.IOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.DigestInputStream;
@@ -59,7 +60,9 @@ public final class IdentityHandler {
         result.addProperty("ready", ready);
         JsonObject entries = Json.object();
         mods.forEach((id, mod) -> {
-            Path path = mod.path() == null ? null : mod.path().toAbsolutePath().normalize();
+            Path origin = mod.path();
+            Path path = origin == null || origin.getFileSystem() != FileSystems.getDefault()
+                    || origin.toString().isBlank() ? null : origin.toAbsolutePath().normalize();
             JsonObject entry = Json.object();
             entry.addProperty("version", mod.version());
             entry.addProperty("path", path == null ? null : path.toString());
@@ -79,7 +82,7 @@ public final class IdentityHandler {
         try {
             Path mods = gameDir.toRealPath().resolve("mods");
             Path file = path.toRealPath();
-            if (!file.startsWith(mods) || !Files.isRegularFile(file)) {
+            if (file == null || !file.startsWith(mods) || !Files.isRegularFile(file)) {
                 return null;
             }
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

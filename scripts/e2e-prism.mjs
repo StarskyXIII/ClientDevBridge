@@ -4,6 +4,7 @@ import net from 'node:net';
 import os from 'node:os';
 import {parseArgs} from 'node:util';
 import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {Bridge, nodes, clickNode} from './bridge-client.mjs';
@@ -161,9 +162,15 @@ try {
 
   const launchedAt = Date.now();
   const deadline = launchedAt + 180000;
-  const launcher = spawn(launcherPath, args, {detached: true, stdio: 'ignore', windowsHide: true});
-  await new Promise((resolve, reject) => {launcher.once('spawn', resolve); launcher.once('error', reject);});
-  launcher.unref();
+  const launcher = spawn(launcherPath, args, {detached: !windows, stdio: 'ignore', windowsHide: true});
+  if (windows) {
+    // The Windows helper exits after submitting the launch request to Prism.
+    const [code, signal] = await once(launcher, 'exit');
+    assert.equal(code, 0, `Prism launcher exited with ${signal ?? `code ${code}`}`);
+  } else {
+    await once(launcher, 'spawn');
+    launcher.unref();
+  }
   while (!await occupied()) {
     assert(launcher.exitCode === null || launcher.exitCode === 0,
       `Prism launcher exited with code ${launcher.exitCode}`);
