@@ -1,5 +1,6 @@
 package org.cyclops.clientdevbridge.mcadapter;
 
+import com.google.gson.JsonObject;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
@@ -23,6 +24,16 @@ import java.util.concurrent.CompletableFuture;
  */
 public class FrameCapture {
 
+    private static long frame;
+
+    public static void onFrameRendered() {
+        frame++;
+    }
+
+    static long frame() {
+        return frame;
+    }
+
     /**
      * A rectangle in pixel space.
      */
@@ -42,22 +53,29 @@ public class FrameCapture {
      */
     public static CompletableFuture<Png> capture(@Nullable Region region, @Nullable Double scale) {
         // Hop a frame first, so the buffer read was rendered after the request arrived.
-        return ClientThread.<CompletableFuture<NativeImage>>submitAfterFrame(FrameCapture::grab)
-                .thenCompose(grabbed -> grabbed)
-                // Cropping and PNG encoding are CPU work on an off-heap buffer, so they happen
-                // off the render thread.
-                .thenApply(raw -> {
-                    NativeImage image = transform(raw, region, scale);
+        return ClientThread.submitAfterFrame(() -> {
+                    WindowGuard.requireFramebuffer();
+                    JsonObject metrics = Geometry.metrics();
+                    return grab().thenApply(image -> new CapturedFrame(image, metrics));
+                })
+                .thenCompose(capture -> capture)
+                // Cropping and PNG encoding are CPU work on an off-heap buffer.
+                // Keep them off the render thread.
+                .thenApplyAsync(frame -> {
+                    NativeImage image = transform(frame.image(), region, scale);
                     int width = image.getWidth();
                     int height = image.getHeight();
-                    return new Png(encodeAndClose(image), width, height);
+                    return new Png(encodeAndClose(image), width, height, frame.metrics());
                 });
     }
 
     /**
      * An encoded frame.
      */
-    public record Png(byte[] bytes, int width, int height) {
+    public record Png(byte[] bytes, int width, int height, JsonObject metrics) {
+    }
+
+    private record CapturedFrame(NativeImage image, JsonObject metrics) {
     }
 
     /**

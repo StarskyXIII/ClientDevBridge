@@ -28,6 +28,20 @@ class BridgeConfigTest {
     }
 
     @Test
+    void usesFileValuesWhereSystemPropertiesAreAbsent(@org.junit.jupiter.api.io.TempDir java.nio.file.Path gameDir)
+            throws java.io.IOException {
+        java.nio.file.Files.writeString(gameDir.resolve("clientdevbridge.properties"),
+                "clientdevbridge.enabled=true\nclientdevbridge.port=30000\nclientdevbridge.session=file\n");
+        BridgeConfig config = BridgeConfig.load(gameDir, name -> java.util.Map.of(
+                "clientdevbridge.enabled", "false",
+                "clientdevbridge.session", "system").get(name));
+        assertEquals(false, config.isEnabled());
+        assertEquals(30000, config.getPort());
+        assertEquals("system", config.getSession());
+        assertTrue(BridgeConfig.load(gameDir, name -> null).isEnabled());
+    }
+
+    @Test
     void acceptsAValidPort() {
         assertEquals(30000, BridgeConfig.parsePort(" 30000 "));
     }
@@ -35,7 +49,8 @@ class BridgeConfigTest {
     @Test
     void resolvesTheProjectDirectoryToAnAbsolutePath() {
         assertTrue(BridgeConfig.parseProjectDir("/tmp/../tmp/project").isAbsolute());
-        assertEquals("/tmp/project", BridgeConfig.parseProjectDir("/tmp/../tmp/project").toString());
+        assertEquals(java.nio.file.Path.of("/tmp/project").toAbsolutePath(),
+                BridgeConfig.parseProjectDir("/tmp/../tmp/project"));
         assertTrue(BridgeConfig.parseProjectDir(null).isAbsolute());
     }
 

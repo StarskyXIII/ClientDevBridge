@@ -6,6 +6,7 @@ import org.cyclops.clientdevbridge.mcadapter.FrameCapture;
 import org.cyclops.clientdevbridge.mcadapter.Geometry;
 import org.cyclops.clientdevbridge.mcadapter.InputControl;
 import org.cyclops.clientdevbridge.mcadapter.McAdapter;
+import org.cyclops.clientdevbridge.mcadapter.WindowGuard;
 import org.cyclops.clientdevbridge.protocol.Dispatcher;
 import org.cyclops.clientdevbridge.protocol.Json;
 import org.cyclops.clientdevbridge.protocol.Params;
@@ -49,14 +50,13 @@ public class ScreenshotHandler {
                     : CompletableFuture.completedFuture(null);
 
             return ready
-                    // The metrics are read on the client thread before capturing, so they describe
-                    // the same frame the caller is about to receive.
                     .thenCompose(ignored -> ClientThread.submit(() -> {
+                        WindowGuard.requireFramebuffer();
                         moveMouse(mouseObject);
-                        return new Request(resolveRegion(regionObject), scale, Geometry.metrics());
+                        return new Request(resolveRegion(regionObject), scale);
                     }))
                     .thenCompose(request -> FrameCapture.capture(request.region(), request.scale())
-                            .thenApply(png -> render(png, request.metrics(), request.region())));
+                            .thenApply(png -> render(png, png.metrics(), request.region())));
         });
     }
 
@@ -115,7 +115,7 @@ public class ScreenshotHandler {
         return new FrameCapture.Region(x, y, width, height);
     }
 
-    private record Request(@Nullable FrameCapture.Region region, @Nullable Double scale, JsonObject metrics) {
+    private record Request(@Nullable FrameCapture.Region region, @Nullable Double scale) {
     }
 
 }

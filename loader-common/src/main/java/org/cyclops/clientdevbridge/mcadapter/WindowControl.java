@@ -45,8 +45,10 @@ public class WindowControl {
         }
 
         Minecraft minecraft = Minecraft.getInstance();
-        // The DPI conversion from 1.21, with 26's accessor: Window.getWindow() is handle() here.
         Window window = minecraft.getWindow();
+        if (WindowGuard.iconified(window)) {
+            GLFW.glfwRestoreWindow(window.handle());
+        }
         GLFW.glfwSetWindowSize(window.handle(),
                 screenCoordinates(width, window.getWidth(), window.getScreenWidth()),
                 screenCoordinates(height, window.getHeight(), window.getScreenHeight()));

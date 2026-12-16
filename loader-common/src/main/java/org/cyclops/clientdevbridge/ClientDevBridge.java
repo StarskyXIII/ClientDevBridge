@@ -2,6 +2,7 @@ package org.cyclops.clientdevbridge;
 
 import com.google.gson.JsonObject;
 import org.cyclops.clientdevbridge.handler.EvalHandler;
+import org.cyclops.clientdevbridge.handler.IdentityHandler;
 import org.cyclops.clientdevbridge.handler.InputHandler;
 import org.cyclops.clientdevbridge.handler.LogHandler;
 import org.cyclops.clientdevbridge.handler.PlayerHandler;
@@ -47,15 +48,20 @@ public class ClientDevBridge {
             java.nio.file.Paths.get("").toAbsolutePath());
 
     /**
-     * Starts the bridge, unless {@code -Dclientdevbridge.enabled=true} was not passed.
+     * Starts the bridge when {@code clientdevbridge.enabled=true} is configured.
      *
      * Failures here are logged and swallowed: a broken bridge must never stop the dev client
      * from booting, because then there would be no log to read to find out why.
      */
     public static void start(IClientHooks hooks) {
-        config = BridgeConfig.fromSystemProperties();
+        try {
+            config = BridgeConfig.load(hooks.getGameDir());
+        } catch (IOException | IllegalArgumentException e) {
+            LOGGER.error("Could not read clientdevbridge.properties", e);
+            return;
+        }
         if (!config.isEnabled()) {
-            LOGGER.info("{} is present but inert: pass -D{}=true to enable it.",
+            LOGGER.info("{} is present but inert: set {}=true to enable it.",
                     Reference.MOD_NAME, Reference.PROPERTY_ENABLED);
             return;
         }
@@ -68,6 +74,7 @@ public class ClientDevBridge {
 
             Dispatcher dispatcher = new Dispatcher();
             StatusHandler.register(dispatcher);
+            IdentityHandler.register(dispatcher, config, hooks);
             ScreenshotHandler.register(dispatcher);
             WaitHandler.register(dispatcher);
             LogHandler.register(dispatcher, logCapture.getRing());
@@ -136,6 +143,7 @@ public class ClientDevBridge {
         params.addProperty("projectDir",
                 config.getProjectDir() == null ? null : config.getProjectDir().toString());
         params.add("mods", Json.arrayOfStrings(McAdapter.hooks().getLoadedModIds()));
+        IdentityHandler.addHelloFields(params, config, McAdapter.hooks().getGameDir());
         return Dispatcher.notification("hello", params);
     }
 

@@ -198,6 +198,8 @@ public class ClientState {
         status.addProperty("inWorld", inWorld());
         status.addProperty("screenClass", screenClass());
         status.addProperty("tick", tick);
+        status.addProperty("frame", FrameCapture.frame());
+        status.add("window", WindowGuard.status());
         status.addProperty("fps", minecraft.getFps());
         // The run directory the game actually chose. Which one that is depends on the Gradle
         // plugin, not on the loader, so the CLI cannot know it up front: it pins the determinism
