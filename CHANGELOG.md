@@ -4,6 +4,20 @@ All notable changes to ClientDevBridge are documented here.
 
 ## Unreleased
 
+### Phase 19 — a capture waits for its own frame
+
+- **`screenshot --mouse` captured where the pointer had been, not where it was put.** A capture
+  is meant to read a frame rendered after the request, and waited for one by submitting to the
+  client thread twice. But a task scheduled while another is running joins the drain already in
+  progress, and the drain runs until the queue is empty -- so the pointer move, both hops and the
+  framebuffer read all happened before a single frame was rendered, and every capture showed the
+  hover highlight and tooltip of the previous pointer position. Separate commands are far enough
+  apart for frames to pass between them, which is why nothing noticed; `--mouse` puts the input
+  and the capture in one request, and it is the option whose whole purpose is to make the cursor
+  deterministic. The wait is now on a rendered frame: the renderer batches reads at the start of each
+  frame and runs them when that frame finishes. The suite checks that a slot is
+  highlighted in the capture that put the pointer on it, and plain in the one that took it away.
+
 ### Phase 17 — a slot click goes through the screen
 
 - **A slot click goes through the screen's own `slotClicked`.** It went straight to
@@ -41,11 +55,13 @@ All notable changes to ClientDevBridge are documented here.
 
 ### Phase 13 — smaller things agents asked for
 
-- **The end-to-end suites can run at the same time.** `scripts/e2e.sh` pinned the client to port
-  25599 and both suites captured output into fixed `/tmp/cdb-*.txt` paths, so the neoforge run and
-  the fabric run — which the guide says to run both of — could not overlap: one refused to start,
-  and where they did not collide on the port they read each other's captured output. The port is
-  left to the CLI now (`CDB_PORT` still pins one), and each run gets its own scratch directory.
+- **An end-to-end run no longer collides with other clients on the port or in `/tmp`.**
+  `scripts/e2e.sh` pinned the client to port 25599 and captured output into fixed
+  `/tmp/cdb-*.txt` paths, so it refused to start next to any other client and could read output
+  another run wrote. The port is left to the CLI now (`CDB_PORT` still pins one), and each run gets
+  its own scratch directory. The neoforge and fabric suites still run one after the other: both
+  drive the same consumer, the CLI runs one client per project, and each suite begins by stopping
+  that project's client.
 
 - **`window.resize` sizes the framebuffer, not the window.** It was passing the request straight to
   GLFW, which sizes a window in screen coordinates — and on a display that scales windows, which is

@@ -7,17 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class InputCoordinateTest {
 
     @Test
-    void scalesFiniteCoordinatesIncludingPositionsOutsideTheWindow() {
-        assertEquals(100, InputControl.guiCoordinate(200, 640, 1280));
-        assertEquals(-5, InputControl.guiCoordinate(-10, 640, 1280));
+    void convertsScreenCoordinatesAndReportsUnavailableDimensions() {
+        assertEquals(-5, InputCoordinates.guiCoordinate(-10, 640, 1280, false));
+        assertEquals(-1, InputCoordinates.guiCoordinate(Double.NaN, 640, 1280, false));
+        assertEquals(-1, InputCoordinates.guiCoordinate(Double.POSITIVE_INFINITY, 640, 1280, false));
+        assertEquals(-1, InputCoordinates.guiCoordinate(Double.MAX_VALUE, 640, 1280, false));
+        assertEquals(25, InputCoordinates.guiCoordinate(50, 100, 200, false));
+        assertEquals(-1, InputCoordinates.guiCoordinate(0, 100, 0, false));
+        assertEquals(-1, InputCoordinates.guiCoordinate(50, 0, 200, false));
+        assertEquals(-1, InputCoordinates.guiCoordinate(50, 100, 200, true));
     }
 
-    @Test
-    void returnsUnavailableForZeroDimensionsAndNonFinitePositions() {
-        assertEquals(-1, InputControl.guiCoordinate(0, 640, 0));
-        assertEquals(-1, InputControl.guiCoordinate(10, 0, 1280));
-        assertEquals(-1, InputControl.guiCoordinate(Double.NaN, 640, 1280));
-        assertEquals(-1, InputControl.guiCoordinate(Double.POSITIVE_INFINITY, 640, 1280));
-        assertEquals(-1, InputControl.guiCoordinate(Double.MAX_VALUE, 640, 1280));
-    }
 }

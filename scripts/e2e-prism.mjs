@@ -1,17 +1,96 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
+import os from 'node:os';
+import {parseArgs} from 'node:util';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {Bridge, nodes, clickNode} from './bridge-client.mjs';
 
-const manifest = JSON.parse(await fs.readFile(process.argv[2], 'utf8'));
+const {values, positionals} = parseArgs({
+  allowPositionals: true,
+  options: {
+    dir: {type: 'string', short: 'd'},
+    offline: {type: 'string'},
+    profile: {type: 'string'},
+    help: {type: 'boolean', short: 'h'}
+  }
+});
+if (values.help) {
+  console.log('Usage: node scripts/e2e-prism.mjs [-d prismDataDir] [--offline playerName] [--profile account] manifest.json [loader]');
+  process.exit(0);
+}
+assert(positionals.length >= 1 && positionals.length <= 2, 'Expected a manifest and optional loader');
+const manifest = JSON.parse(await fs.readFile(positionals[0], 'utf8'));
 assert(['forge', 'fabric'].includes(manifest.loader));
-if (process.argv[3]) assert.equal(manifest.loader, process.argv[3]);
+if (positionals[1]) assert.equal(manifest.loader, positionals[1]);
+for (const field of ['instance', 'world', 'session', 'mcVersion', 'gameDir', 'output']) {
+  assert(typeof manifest[field] === 'string' && manifest[field].trim(), `Expected manifest.${field}`);
+}
 assert.equal(manifest.mcVersion, '1.20.1');
 assert.match(manifest.instance, /^PT Bridge1201 /);
 assert.match(manifest.world, /^CDB-E2E-/);
+assert(Number.isInteger(manifest.port) && manifest.port > 0 && manifest.port < 65536, 'Invalid bridge port');
+assert(Array.isArray(manifest.mods) && manifest.mods.length > 0, 'Expected manifest.mods');
+const windows = process.platform === 'win32';
+const launcherPath = manifest.prism ?? manifest.prismExecutable ?? manifest.launcher
+  ?? (windows ? path.join(os.homedir(), '.local', 'bin', 'prism-agent-launch.exe') : 'prismlauncher');
+if (windows) assert.equal(path.basename(launcherPath).toLowerCase(), 'prism-agent-launch.exe');
+const capabilities = ['input.native', 'input.modifiers', 'input.chord', 'capture.afterFrame',
+  'guard.window', 'identity', 'extensions'];
+const canonical = async name => {
+  const resolved = await fs.realpath(name);
+  return windows ? resolved.toLowerCase() : resolved;
+};
+const gameDir = await canonical(manifest.gameDir);
+const logPath = path.join(gameDir, 'logs', 'latest.log');
+let pid;
+function pidIsAlive() {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
+const expectedJars = [];
+
+async function identify(expectedPid) {
+  const hello = await bridge.hello;
+  assert.equal(hello.protocol, 1);
+  assert.equal(hello.loader, manifest.loader);
+  assert.equal(hello.mcVersion, manifest.mcVersion);
+  assert.equal(hello.session, manifest.session);
+  assert(Number.isSafeInteger(hello.pid) && hello.pid > 0);
+  if (expectedPid !== undefined) assert.equal(hello.pid, expectedPid);
+  assert.equal(await canonical(hello.gameDir), gameDir);
+  for (const capability of capabilities) assert(hello.capabilities?.includes(capability), 'Missing capability: ' + capability);
+  const identity = await bridge.call('bridge.identity', {hashes: true});
+  for (const field of ['loader', 'mcVersion', 'session', 'pid']) {
+    assert.equal(identity[field], hello[field]);
+  }
+  assert.equal(await canonical(identity.gameDir), gameDir);
+  const liveJars = new Map();
+  for (const [id, mod] of Object.entries(identity.mods ?? {})) {
+    if (typeof mod.path !== 'string' || typeof mod.sha256 !== 'string') continue;
+    const file = await canonical(mod.path).catch(error => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      throw error;
+    });
+    if (!file) continue;
+    if (!liveJars.has(file)) liveJars.set(file, []);
+    liveJars.get(file).push({id, sha256: mod.sha256.toLowerCase()});
+  }
+  for (const {file, id, sha256} of expectedJars) {
+    assert(liveJars.get(file)?.some(mod => mod.sha256 === sha256 && (id === undefined || mod.id === id)),
+      'Live mod path and SHA-256 did not match: ' + file);
+  }
+  return {hello, identity};
+}
+
 const folder = path.resolve(manifest.output, new Date().toISOString().replaceAll(/[:.]/g, '-'));
 await fs.mkdir(folder, {recursive: true});
 const report = {status: 'running', started: new Date().toISOString(), manifest, checks: []};
@@ -19,12 +98,15 @@ let bridge, identified = false;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const save = () => fs.writeFile(path.join(folder, 'result.json'), JSON.stringify(report, null, 2));
 async function occupied() {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const socket = net.connect({host: '127.0.0.1', port: manifest.port});
     socket.setTimeout(1000);
     socket.once('connect', () => {socket.destroy(); resolve(true);});
-    socket.once('error', () => resolve(false));
-    socket.once('timeout', () => {socket.destroy(); resolve(false);});
+    socket.once('error', error => {
+      if (error.code === 'ECONNREFUSED') resolve(false);
+      else reject(error);
+    });
+    socket.once('timeout', () => {socket.destroy(); reject(new Error('Port probe timed out'));});
   });
 }
 async function check(name, action) {
@@ -50,50 +132,77 @@ async function shot(name, params = {}) {
   assert.equal(bytes.readUInt32BE(16), result.width);
   assert.equal(bytes.readUInt32BE(20), result.height);
   await fs.writeFile(path.join(folder, name + '.png'), bytes);
+  for (const field of ['guiScale', 'guiWidth', 'guiHeight', 'pixelWidth', 'pixelHeight']) {
+    assert(Number.isFinite(result[field]) && result[field] > 0, field);
+  }
   return {width: result.width, height: result.height, bytes: bytes.length};
 }
 
 try {
   assert.equal(await occupied(), false, 'Port already in use');
-  const gameDir = await fs.realpath(manifest.gameDir);
-  const filenames = (await fs.readdir(path.join(gameDir, 'mods'))).filter(f => f.endsWith('.jar')).sort();
+  const filenames = (await fs.readdir(path.join(gameDir, 'mods'))).filter(f => /\.jar$/i.test(f)).sort();
   assert.deepEqual(filenames, manifest.mods.map(m => m.file).sort());
   for (const mod of manifest.mods) {
-    assert.equal(createHash('sha256').update(await fs.readFile(path.join(gameDir, 'mods', mod.file))).digest('hex'), mod.sha256, mod.file);
+    assert.match(mod.sha256, /^[a-f0-9]{64}$/i);
+    const file = await canonical(path.join(gameDir, 'mods', mod.file));
+    assert.equal(path.dirname(file), await canonical(path.join(gameDir, 'mods')));
+    const sha256 = mod.sha256.toLowerCase();
+    assert.equal(createHash('sha256').update(await fs.readFile(file)).digest('hex'), sha256, mod.file);
+    expectedJars.push({file, id: mod.id, sha256});
   }
-  const launcher = spawn(manifest.launcher, ['--launch', manifest.instance], {detached: true, stdio: 'ignore', windowsHide: true});
+  const args = [];
+  const dataDir = values.dir ?? manifest.prismDataDir;
+  const offline = values.offline ?? manifest.offline;
+  const profile = values.profile ?? manifest.profile;
+  if (dataDir) args.push('--dir', path.resolve(dataDir));
+  args.push('--launch', manifest.instance);
+  if (offline) args.push('--offline', offline);
+  if (profile) args.push('--profile', profile);
+
+  const launchedAt = Date.now();
+  const deadline = launchedAt + 180000;
+  const launcher = spawn(launcherPath, args, {detached: true, stdio: 'ignore', windowsHide: true});
   await new Promise((resolve, reject) => {launcher.once('spawn', resolve); launcher.once('error', reject);});
   launcher.unref();
-  const deadline = Date.now() + 180000;
   while (!await occupied()) {
+    assert(launcher.exitCode === null || launcher.exitCode === 0,
+      `Prism launcher exited with code ${launcher.exitCode}`);
     assert(Date.now() < deadline, 'Bridge startup timed out');
-    await sleep(1500);
+    await sleep(500);
   }
   bridge = await Bridge.connect(manifest.port);
-  report.hello = await bridge.hello;
-  assert.equal(report.hello.protocol, 1);
-  assert.equal(report.hello.mcVersion, manifest.mcVersion);
-  assert.equal(report.hello.loader, manifest.loader);
+  const {hello, identity} = await identify();
+  report.hello = hello;
+  pid = hello.pid;
+  assert(pidIsAlive(), 'Expected a live Minecraft process');
   assert.equal(report.hello.evalEnabled, false);
   let status = await call('status');
-  assert.equal((await fs.realpath(status.gameDir)).toLowerCase(), gameDir.toLowerCase());
-  identified = true;
+  assert.equal(await canonical(status.gameDir), gameDir);
+  assert((await fs.stat(logPath)).mtimeMs >= launchedAt, 'Expected a fresh Minecraft log');
   while (!status.loaded) {
     assert(Date.now() < deadline, 'Client loading timed out');
     await sleep(500);
     status = await call('status');
   }
+  assert.equal(await canonical(status.gameDir), gameDir);
+  if (!identity.ready) assert.equal((await call('bridge.identity')).ready, true);
+  identified = true;
   await check('identity-and-disabled-eval', async () => {
     await assert.rejects(call('eval', {language: 'groovy', code: '1+1'}), /-32003/);
     return report.hello;
   });
   await check('title-and-framebuffer', async () => {
+    const before = await call('status');
     await call('window.resize', {width: 854, height: 480, guiScale: 2});
     await ticks();
     const result = await shot('title');
     assert.equal(result.width, 854);
     assert.equal(result.height, 480);
     assert(result.bytes > 20000);
+    const after = await call('status');
+    assert(after.frame > before.frame);
+    assert.equal(after.window.iconified, false);
+    assert.deepEqual(after.window.framebuffer, [854, 480]);
     return result;
   });
   await check('world-reset-and-server-command', async () => {
@@ -123,11 +232,11 @@ try {
     await call('screen.close');
     return {slots: state.container.slots.length, tooltip};
   });
-  await check('slot-quick-move', async () => {
+  await check('native-shift-click', async () => {
     await call('screen.open', {blockPos: [2, 4, 2]});
     const before = await snap();
     const source = before.container.slots.find(s => s.item === 'minecraft:diamond');
-    await call('input.slotClick', {slot: source.index, type: 'quick_move'});
+    await call('input.mouseClick', {x: source.x + 8, y: source.y + 8, modifiers: 1, requireScreen: true});
     await ticks();
     const after = await snap();
     assert.equal(after.container.slots.find(s => s.index === source.index).item, null);
@@ -135,9 +244,12 @@ try {
     await call('screen.close');
     return {source: source.index, destination: 0};
   });
-  await check('nbt-book-and-shulker', async () => {
-    await command('give @s minecraft:written_book{title:"T",author:"A",pages:[\'{"text":"hello 世界"}\']} 1');
-    await command('give @s minecraft:shulker_box{BlockEntityTag:{Items:[{Slot:0b,id:"minecraft:diamond",Count:3b}]}} 1');
+  const itemFixtures = manifest.itemFixtures ?? [
+    'give @s minecraft:written_book{title:"T",author:"A",pages:[\'{"text":"hello 世界"}\']} 1',
+    'give @s minecraft:shulker_box{BlockEntityTag:{Items:[{Slot:0b,id:"minecraft:diamond",Count:3b}]}} 1'
+  ];
+  await check('book-and-shulker-data', async () => {
+    for (const commandText of itemFixtures) await command(commandText);
     await ticks();
     const inv = await call('player.inventory');
     const book = inv.slots.find(s => s.item === 'minecraft:written_book');
@@ -148,13 +260,17 @@ try {
     return {book, box};
   });
   await check('unicode-native-keyboard', async () => {
+    await assert.rejects(call('input.key', {key: 'E', requireScreen: true}), /-32001/);
+    await assert.rejects(call('input.chord', {keys: [65]}), /-32602/);
     await call('input.key', {key: 'T'});
     await ticks();
+    await call('input.type', {text: 'replace me'});
+    await call('input.chord', {keys: ['LEFT_CONTROL', 'A']});
     await call('input.type', {text: '中文測試 驱动器'});
     const state = await snap();
     assert(nodes(state).some(n => n.value === '中文測試 驱动器'));
     await shot('unicode');
-    await call('input.key', {key: 'ESCAPE'});
+    await call('input.key', {key: 'ESCAPE', requireScreen: true});
     await ticks();
     assert.equal((await snap()).screenClass, null);
   });
@@ -164,7 +280,7 @@ try {
     const top = await snap();
     const {leftPos: left, topPos: y} = top.container;
     const first = s => s.container.slots.find(slot => slot.index === 0).item;
-    await call('input.scroll', {x: left + 80, y: y + 70, dy: -3});
+    await call('input.scroll', {x: left + 80, y: y + 70, dy: -3, requireScreen: true});
     await ticks();
     const scrolled = await snap();
     assert.notEqual(first(scrolled), first(top));
@@ -250,11 +366,8 @@ try {
     try {
       if (bridge.socket.readyState !== WebSocket.OPEN) {
         bridge = await Bridge.connect(manifest.port);
-        const hello = await bridge.hello;
-        assert.equal(hello.protocol, 1);
-        assert.equal(hello.loader, manifest.loader);
-        assert.equal(hello.mcVersion, manifest.mcVersion);
-        assert.equal((await fs.realpath((await call('status')).gameDir)).toLowerCase(), (await fs.realpath(manifest.gameDir)).toLowerCase());
+        await identify(pid);
+        assert(pidIsAlive(), 'Expected a live Minecraft process');
         report.reconnectedForCleanup = true;
       }
       await call('world.leave', {}, 60000);
@@ -265,11 +378,11 @@ try {
         if (!String(error).includes('connection closed')) throw error;
       }
       const deadline = Date.now() + 20000;
-      while (await occupied()) {
+      while (pidIsAlive() || await occupied()) {
         assert(Date.now() < deadline, 'Client did not shut down');
         await sleep(500);
       }
-      const log = await fs.readFile(path.join(manifest.gameDir, 'logs/latest.log'), 'utf8');
+      const log = await fs.readFile(logPath, 'utf8');
       assert.match(log, /Stopping!/);
       await fs.writeFile(path.join(folder, 'latest.log'), log);
       report.cleanup = 'normal-quit';

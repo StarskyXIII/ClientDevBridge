@@ -5,7 +5,8 @@
 # The consumer under test is, in order of preference:
 #   1. $CDB_CONSUMER_DIR, if set
 #   2. a checkout of CyclopsMC/Flopper on the branch matching this one, when the CyclopsMC
-#      GitHub Packages Maven is reachable (Flopper needs CyclopsCore, which lives there)
+#      GitHub Packages Maven is reachable (Flopper needs CyclopsCore, which lives there) and that
+#      branch is on the same Minecraft version as this one
 #   3. e2e/consumer, the minimal fixture in this repository
 #
 # Flopper is the better test bed — it is a real Cyclops multiloader mod, and its in-world fluid
@@ -28,15 +29,16 @@ fi
 
 FLOPPER_BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)"
 FLOPPER_DIR="$ROOT/e2e/flopper"
-# A port only when one was asked for. Left to itself the CLI takes the first free one, which is
-# what lets the neoforge suite and the fabric suite -- the guide says to run both -- be in flight
-# at the same time without being told about each other.
+# A port only when one was asked for. Left to itself the CLI takes the first free one, so the suite
+# does not fail on a port some other client on this machine already holds. That does not make the
+# neoforge and fabric suites safe to overlap: both drive the same consumer, the CLI runs one client
+# per project, and this script starts by stopping whatever client the consumer already has.
 PORT_ARGS=()
 if [[ -n "${CDB_PORT:-}" ]]; then
   PORT_ARGS=(--port "$CDB_PORT")
 fi
-# One scratch directory per run, for the same reason: two suites sharing "$RUNTMP"/cdb-snapshot.txt
-# read each other's output and fail on findings that belong to the other one.
+# One scratch directory per run, so a run never reads captured output that another run wrote and
+# fails on findings that belong to it.
 RUNTMP="$(mktemp -d "${TMPDIR:-/tmp}/cdb-e2e-XXXXXX")"
 
 cd "$ROOT"
@@ -53,6 +55,26 @@ cyclopscore_reachable() {
   [[ "$code" != "401" && "$code" != "403" && "$code" != "000" ]]
 }
 
+# The Minecraft version a project builds against, from its gradle.properties.
+minecraft_version_of() {
+  sed -n 's/^minecraft_version=//p' "$1/gradle.properties" 2>/dev/null | head -1 || true
+}
+
+# Flopper only tests this build when it is on the same Minecraft version. Its branch of the same
+# name moves to a new version on its own schedule, and until it has, the CLI resolves the released
+# bridge for Flopper's version instead of the one just published -- so every phase would pass or
+# fail on a mod this commit did not build, and a new version's own test changes would fail against
+# the old one.
+flopper_matches() {
+  local ours theirs
+  ours="$(minecraft_version_of "$ROOT")"
+  theirs="$(minecraft_version_of "$FLOPPER_DIR")"
+  [[ -n "$ours" && "$ours" == "$theirs" ]] && return 0
+  echo "Flopper's $FLOPPER_BRANCH is on Minecraft ${theirs:-unknown} and this branch on ${ours:-unknown}," \
+    "so the suite runs against e2e/consumer until Flopper catches up." >&2
+  return 1
+}
+
 resolve_consumer() {
   if [[ -n "${CDB_CONSUMER_DIR:-}" ]]; then
     echo "$CDB_CONSUMER_DIR"
@@ -63,7 +85,11 @@ resolve_consumer() {
   if [[ -d "$FLOPPER_DIR" ]] && cyclopscore_reachable; then
     git -C "$FLOPPER_DIR" fetch --depth 1 origin "$FLOPPER_BRANCH" >/dev/null 2>&1 || true
     git -C "$FLOPPER_DIR" checkout -q "$FLOPPER_BRANCH" 2>/dev/null || true
-    echo "$FLOPPER_DIR"
+    if flopper_matches; then
+      echo "$FLOPPER_DIR"
+      return
+    fi
+    echo "$ROOT/e2e/consumer"
     return
   fi
   # Only try Flopper when CyclopsCore is genuinely resolvable. Cloning Flopper always works -- it
@@ -71,7 +97,8 @@ resolve_consumer() {
   # Maven, which requires credentials. Probing the artifact itself is the only reliable check:
   # having a token in the environment says nothing about whether it can read packages.
   if cyclopscore_reachable && \
-     git clone --depth 1 --branch "$FLOPPER_BRANCH" https://github.com/CyclopsMC/Flopper "$FLOPPER_DIR" >/dev/null 2>&1; then
+     git clone --depth 1 --branch "$FLOPPER_BRANCH" https://github.com/CyclopsMC/Flopper "$FLOPPER_DIR" >/dev/null 2>&1 && \
+     flopper_matches; then
     echo "$FLOPPER_DIR"
     return
   fi
@@ -512,6 +539,28 @@ grep -qi "ContainerScreen" <<<"$GIVE_SCREEN" \
   || fail "give closed the open container screen; status said: $GIVE_SCREEN"
 echo "give leaves an open container screen alone"
 
+# A capture has to show the frame rendered after its own input. screenshot --mouse moves the pointer
+# and captures in one request, and a capture that read the framebuffer a frame early showed the
+# hover state of wherever the pointer had been before -- on every branch, unnoticed, because
+# separate commands are far enough apart for frames to pass between them. The slot's own pixels
+# say which frame it was: highlighted in the capture that put the pointer on it, plain in the one
+# that took it away. Slot 0 is the chest's, empty or not; only the highlight differs.
+read -r SLOT_X SLOT_Y < <("$CLI" --project "$CONSUMER" --json snapshot --include-empty \
+  | python3 -c "import json,sys; s=next(s for s in json.load(sys.stdin)['container']['slots'] if s['index'] == 0); print(s['x'], s['y'])")
+capture_slot() {
+  "$CLI" --project "$CONSUMER" screenshot --region "$SLOT_X,$SLOT_Y,16,16" --name "$@" | tail -1
+}
+"$CLI" --project "$CONSUMER" mouse-move 2,2 >/dev/null
+"$CLI" --project "$CONSUMER" wait --ticks 3 >/dev/null
+SLOT_PLAIN="$(capture_slot hover-plain)"
+SLOT_HOVERED="$(capture_slot hover-on --mouse "$((SLOT_X + 8)),$((SLOT_Y + 8))")"
+SLOT_LEFT="$(capture_slot hover-off --mouse 2,2)"
+! cmp -s "$SLOT_PLAIN" "$SLOT_HOVERED" \
+  || fail "screenshot --mouse onto a slot captured it without its hover highlight, so the frame predates the move"
+cmp -s "$SLOT_PLAIN" "$SLOT_LEFT" \
+  || fail "screenshot --mouse off a slot still captured its hover highlight, so the frame predates the move"
+echo "screenshot --mouse captures the frame rendered after the pointer moved"
+
 # Closing reports what is in focus afterwards, which is not always nothing.
 "$CLI" --project "$CONSUMER" close-screen | grep -qi "world has input" \
   || fail "close-screen should say the world has input once nothing is in focus"
@@ -640,6 +689,11 @@ log "Phase 5f: break reports its own drops, and tooltip says when it cannot read
 "$CLI" --project "$CONSUMER" close-screen >/dev/null 2>&1 || true
 "$CLI" --project "$CONSUMER" command "gamemode creative" >/dev/null
 "$CLI" --project "$CONSUMER" teleport 0 4 0 >/dev/null
+# And nothing else on the ground. Phase 3 mines cobblestone at this same spot in survival, and its
+# drop lands wherever it bounces; when that is close enough to drift into reach during this break,
+# the player picks it up and the break rightly reports collecting it -- failing a check about a drop
+# it never made. A kill with nothing to kill fails, which is fine here.
+"$CLI" --project "$CONSUMER" command "kill @e[type=item]" >/dev/null 2>&1 || true
 # Something on the ground near the block, which the break must not claim credit for.
 "$CLI" --project "$CONSUMER" command "summon item 0 4 4 {Item:{id:\"minecraft:emerald\",count:1}}" >/dev/null
 "$CLI" --project "$CONSUMER" setblock 0 4 2 minecraft:stone >/dev/null

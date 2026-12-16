@@ -51,8 +51,13 @@ export class Bridge {
   static async connect(port) {
     assert(Number.isInteger(port) && port > 0 && port < 65536);
     const bridge = new Bridge(port);
-    await bridge.hello;
-    return bridge;
+    try {
+      await bridge.hello;
+      return bridge;
+    } catch (error) {
+      bridge.close();
+      throw error;
+    }
   }
 
   call(method, params = {}, timeoutMs = 20000) {
@@ -92,5 +97,5 @@ export function nodes(snapshot) {
 export async function clickNode(bridge, node) {
   assert(node?.bounds && node.active !== false, 'Expected active widget');
   const {x, y, w, h} = node.bounds;
-  return bridge.call('input.mouseClick', {x: x + w / 2, y: y + h / 2});
+  return bridge.call('input.mouseClick', {x: x + w / 2, y: y + h / 2, requireScreen: true});
 }

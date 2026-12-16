@@ -5,7 +5,10 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import org.cyclops.clientdevbridge.Reference;
 
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Fabric side of {@link IClientHooks}.
@@ -39,6 +42,24 @@ public class ClientHooksFabric implements IClientHooks {
                 .map(metadata -> metadata.getId())
                 .sorted()
                 .toList();
+    }
+
+    @Override
+    public Path getGameDir() {
+        return FabricLoader.getInstance().getGameDir();
+    }
+
+    @Override
+    public Map<String, LoadedMod> getLoadedMods() {
+        Map<String, LoadedMod> mods = new LinkedHashMap<>();
+        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+            var metadata = mod.getMetadata();
+            var origin = mod.getOrigin();
+            Path path = origin.getKind() == net.fabricmc.loader.api.metadata.ModOrigin.Kind.PATH
+                    ? origin.getPaths().get(0) : null;
+            mods.put(metadata.getId(), new LoadedMod(metadata.getVersion().getFriendlyString(), path));
+        }
+        return mods;
     }
 
 }

@@ -10,7 +10,9 @@
     "SliderAccess",
     "MouseAccess",
     "KeyboardAccess",
-    "GameRendererMixin"
+    "GameRendererMixin",
+    "HeldKeyMixin",
+    "ScreenModifiersMixin"
   ],
   "injectors": {
     "defaultRequire": 1

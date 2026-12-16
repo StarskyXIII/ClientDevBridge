@@ -37,6 +37,10 @@ public class ClientThread {
     private static final java.util.List<Runnable> FRAME_PENDING = new java.util.ArrayList<>();
     private static final java.util.Deque<java.util.List<Runnable>> FRAME_BATCHES = new java.util.ArrayDeque<>();
 
+    /**
+     * Runs after the first render that begins after submission. Each render takes its own batch
+     * at entry so work submitted during a render waits for the next one.
+     */
     public static <T> CompletableFuture<T> submitAfterFrame(Supplier<T> supplier) {
         CompletableFuture<T> future = new CompletableFuture<>();
         synchronized (FRAME_PENDING) {

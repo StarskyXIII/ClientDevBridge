@@ -1,5 +1,6 @@
 package org.cyclops.clientdevbridge.mcadapter;
 
+import com.google.gson.JsonObject;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
@@ -21,6 +22,16 @@ import java.util.concurrent.CompletableFuture;
  */
 public class FrameCapture {
 
+    private static long frame;
+
+    public static void onFrameRendered() {
+        frame++;
+    }
+
+    static long frame() {
+        return frame;
+    }
+
     /**
      * A rectangle in pixel space.
      */
@@ -40,19 +51,26 @@ public class FrameCapture {
      */
     public static CompletableFuture<Png> capture(@Nullable Region region, @Nullable Double scale) {
         // Hop a frame first, so the buffer read was rendered after the request arrived.
-        return ClientThread.<NativeImage>submitAfterFrame(() -> transform(grab(), region, scale))
+        return ClientThread.submitAfterFrame(() -> {
+                    WindowGuard.requireFramebuffer();
+                    return new CapturedFrame(transform(grab(), region, scale), Geometry.metrics());
+                })
                 // PNG encoding is CPU work on an off-heap buffer, so it happens off the render thread.
-                .thenApplyAsync(image -> {
+                .thenApplyAsync(frame -> {
+                    NativeImage image = frame.image();
                     int width = image.getWidth();
                     int height = image.getHeight();
-                    return new Png(encodeAndClose(image), width, height);
+                    return new Png(encodeAndClose(image), width, height, frame.metrics());
                 });
     }
 
     /**
      * An encoded frame.
      */
-    public record Png(byte[] bytes, int width, int height) {
+    public record Png(byte[] bytes, int width, int height, JsonObject metrics) {
+    }
+
+    private record CapturedFrame(NativeImage image, JsonObject metrics) {
     }
 
     /**

@@ -1,10 +1,15 @@
 package org.cyclops.clientdevbridge.mcadapter;
 
 import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.common.MinecraftForge;
 import org.cyclops.clientdevbridge.Reference;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class ClientHooksForge implements IClientHooks {
     @Override
@@ -26,5 +31,18 @@ public class ClientHooksForge implements IClientHooks {
     @Override
     public List<String> getLoadedModIds() {
         return ModList.get().getMods().stream().map(info -> info.getModId()).sorted().toList();
+    }
+
+    @Override
+    public Path getGameDir() {
+        return FMLPaths.GAMEDIR.get();
+    }
+
+    @Override
+    public Map<String, LoadedMod> getLoadedMods() {
+        Map<String, LoadedMod> mods = new LinkedHashMap<>();
+        ModList.get().getMods().forEach(info -> mods.put(info.getModId(),
+                new LoadedMod(info.getVersion().toString(), info.getOwningFile().getFile().getFilePath())));
+        return mods;
     }
 }

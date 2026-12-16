@@ -65,7 +65,11 @@ public class Geometry {
     public static void requireOnScreen(double x, double y, String space) {
         double width = SPACE_PIXEL.equals(space) ? window().getWidth() : guiWidth();
         double height = SPACE_PIXEL.equals(space) ? window().getHeight() : guiHeight();
-        if (x < 0 || y < 0 || x > width || y > height) {
+        requireOnScreen(x, y, space, width, height);
+    }
+
+    static void requireOnScreen(double x, double y, String space, double width, double height) {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0 || x >= width || y >= height) {
             throw RpcException.invalidParams(String.format(
                     "Point %.0f,%.0f is outside the screen, which is %.0fx%.0f in %s space. "
                             + "Take a fresh 'clientdevbridge snapshot': the coordinates it prints are "
