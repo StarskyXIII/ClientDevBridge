@@ -1,7 +1,9 @@
 package org.cyclops.clientdevbridge.mcadapter;
 
 import com.mojang.blaze3d.platform.Window;
+import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
+import org.cyclops.clientdevbridge.protocol.Json;
 import org.cyclops.clientdevbridge.protocol.RpcException;
 import org.lwjgl.glfw.GLFW;
 
@@ -12,6 +14,18 @@ public final class WindowGuard {
 
     static boolean iconified(Window window) {
         return GLFW.glfwGetWindowAttrib(window.getWindow(), GLFW.GLFW_ICONIFIED) == GLFW.GLFW_TRUE;
+    }
+
+    static JsonObject status() {
+        Minecraft minecraft = Minecraft.getInstance();
+        Window window = minecraft.getWindow();
+        JsonObject state = Json.object();
+        state.addProperty("visible", GLFW.glfwGetWindowAttrib(window.getWindow(), GLFW.GLFW_VISIBLE) == GLFW.GLFW_TRUE);
+        state.addProperty("active", minecraft.isWindowActive());
+        state.addProperty("iconified", iconified(window));
+        int[] size = framebuffer(window);
+        state.add("framebuffer", Json.arrayOfNumbers(size[0], size[1]));
+        return state;
     }
 
     static int[] framebuffer(Window window) {

@@ -1,7 +1,13 @@
 package org.cyclops.clientdevbridge;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+import java.util.function.Function;
+
 /**
- * Reads the {@code clientdevbridge.*} system properties that gate this dev-only mod.
+ * Reads the {@code clientdevbridge.*} settings that gate this dev-only mod.
  *
  * The bridge is inert unless {@link Reference#PROPERTY_ENABLED} is explicitly set to {@code true},
  * so that shipping the jar to a player can never open a socket.
@@ -15,6 +21,7 @@ public class BridgeConfig {
     private final int port;
     private final java.nio.file.Path projectDir;
     private final boolean toastsEnabled;
+    private final String session;
 
     public BridgeConfig(boolean enabled, boolean evalEnabled, int port, java.nio.file.Path projectDir) {
         this(enabled, evalEnabled, port, projectDir, false);
@@ -22,21 +29,54 @@ public class BridgeConfig {
 
     public BridgeConfig(boolean enabled, boolean evalEnabled, int port, java.nio.file.Path projectDir,
                         boolean toastsEnabled) {
+        this(enabled, evalEnabled, port, projectDir, toastsEnabled, null);
+    }
+
+    private BridgeConfig(boolean enabled, boolean evalEnabled, int port, Path projectDir,
+                         boolean toastsEnabled, String session) {
         this.enabled = enabled;
         this.evalEnabled = evalEnabled;
         this.port = port;
         this.projectDir = projectDir;
         this.toastsEnabled = toastsEnabled;
+        this.session = session;
     }
 
     public static BridgeConfig fromSystemProperties() {
+        return fromSettings(System::getProperty);
+    }
+
+    public static BridgeConfig load(Path gameDir) throws IOException {
+        return load(gameDir, System::getProperty);
+    }
+
+    static BridgeConfig load(Path gameDir, Function<String, String> systemProperties) throws IOException {
+        Path file = gameDir.resolve("clientdevbridge.properties");
+        Properties fallback = new Properties();
+        if (Files.exists(file)) {
+            try (var reader = Files.newBufferedReader(file)) {
+                fallback.load(reader);
+            }
+        }
+        return fromSettings(name -> {
+            String override = systemProperties.apply(name);
+            return override == null ? fallback.getProperty(name) : override;
+        });
+    }
+
+    private static BridgeConfig fromSettings(Function<String, String> settings) {
         return new BridgeConfig(
-                Boolean.parseBoolean(System.getProperty(Reference.PROPERTY_ENABLED, "false")),
-                Boolean.parseBoolean(System.getProperty(Reference.PROPERTY_EVAL, "false")),
-                parsePort(System.getProperty(Reference.PROPERTY_PORT)),
-                parseProjectDir(System.getProperty(Reference.PROPERTY_PROJECT_DIR)),
-                Boolean.parseBoolean(System.getProperty(Reference.PROPERTY_TOASTS, "false"))
+                Boolean.parseBoolean(settings.apply(Reference.PROPERTY_ENABLED)),
+                Boolean.parseBoolean(settings.apply(Reference.PROPERTY_EVAL)),
+                parsePort(settings.apply(Reference.PROPERTY_PORT)),
+                parseProjectDir(settings.apply(Reference.PROPERTY_PROJECT_DIR)),
+                Boolean.parseBoolean(settings.apply(Reference.PROPERTY_TOASTS)),
+                settings.apply("clientdevbridge.session")
         );
+    }
+
+    public String getSession() {
+        return this.session;
     }
 
     /**

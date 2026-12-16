@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "org.cyclops.clientdevbridge.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["HeldKeyMixin", "ScreenModifiersMixin"],
+  "client": ["HeldKeyMixin", "ScreenModifiersMixin", "RenderedFrameMixin"],
   "injectors": { "defaultRequire": 1 }
 }

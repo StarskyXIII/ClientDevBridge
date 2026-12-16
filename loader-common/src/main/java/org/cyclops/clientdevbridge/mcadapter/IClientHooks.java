@@ -1,6 +1,8 @@
 package org.cyclops.clientdevbridge.mcadapter;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The only thing the loaders have to provide.
@@ -34,5 +36,12 @@ public interface IClientHooks {
      * The ids of every loaded mod, so an agent can confirm the consumer mod it cares about is present.
      */
     List<String> getLoadedModIds();
+
+    Path getGameDir();
+
+    Map<String, LoadedMod> getLoadedMods();
+
+    record LoadedMod(String version, Path path) {
+    }
 
 }

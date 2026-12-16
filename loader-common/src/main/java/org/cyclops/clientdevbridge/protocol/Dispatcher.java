@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import org.cyclops.clientdevbridge.BridgeExtensions;
 import org.cyclops.clientdevbridge.ClientDevBridge;
 
 import javax.annotation.Nullable;
@@ -25,17 +26,23 @@ import java.util.concurrent.CompletionException;
  */
 public class Dispatcher {
 
-    private final Map<String, RpcHandler> handlers = new LinkedHashMap<>();
+    private final Map<String, RpcHandler> handlers = Collections.synchronizedMap(new LinkedHashMap<>());
+
+    public Dispatcher() {
+        BridgeExtensions.attach(this);
+    }
 
     public Dispatcher register(String method, RpcHandler handler) {
-        if (this.handlers.put(method, handler) != null) {
+        if (this.handlers.putIfAbsent(method, handler) != null) {
             throw new IllegalArgumentException("Duplicate handler registered for method " + method);
         }
         return this;
     }
 
     public Set<String> getMethods() {
-        return Collections.unmodifiableSet(this.handlers.keySet());
+        synchronized (this.handlers) {
+            return Collections.unmodifiableSet(new java.util.LinkedHashSet<>(this.handlers.keySet()));
+        }
     }
 
     /**

@@ -22,6 +22,16 @@ import java.util.concurrent.CompletableFuture;
  */
 public class FrameCapture {
 
+    private static long frame;
+
+    public static void onFrameRendered() {
+        frame++;
+    }
+
+    static long frame() {
+        return frame;
+    }
+
     /**
      * A rectangle in pixel space.
      */
