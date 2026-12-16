@@ -7,6 +7,7 @@ import net.minecraft.client.Options;
 import org.cyclops.clientdevbridge.protocol.RpcException;
 
 import javax.annotation.Nullable;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -24,21 +25,38 @@ public class Keys {
     /**
      * The keys worth naming explicitly: everything that is not a plain letter, digit or function key.
      */
-    private static final Map<String, Integer> NAMED = Map.ofEntries(
-            Map.entry("SPACE", 32), Map.entry("APOSTROPHE", 39), Map.entry("COMMA", 44),
-            Map.entry("MINUS", 45), Map.entry("PERIOD", 46), Map.entry("SLASH", 47),
-            Map.entry("SEMICOLON", 59), Map.entry("EQUAL", 61),
-            Map.entry("LEFT_BRACKET", 91), Map.entry("BACKSLASH", 92), Map.entry("RIGHT_BRACKET", 93),
-            Map.entry("GRAVE_ACCENT", 96),
-            Map.entry("ESCAPE", 256), Map.entry("ENTER", 257), Map.entry("TAB", 258),
-            Map.entry("BACKSPACE", 259), Map.entry("INSERT", 260), Map.entry("DELETE", 261),
-            Map.entry("RIGHT", 262), Map.entry("LEFT", 263), Map.entry("DOWN", 264), Map.entry("UP", 265),
-            Map.entry("PAGE_UP", 266), Map.entry("PAGE_DOWN", 267), Map.entry("HOME", 268), Map.entry("END", 269),
-            Map.entry("CAPS_LOCK", 280), Map.entry("SCROLL_LOCK", 281), Map.entry("NUM_LOCK", 282),
-            Map.entry("PRINT_SCREEN", 283), Map.entry("PAUSE", 284),
-            Map.entry("LEFT_SHIFT", 340), Map.entry("LEFT_CONTROL", 341), Map.entry("LEFT_ALT", 342),
-            Map.entry("LEFT_SUPER", 343), Map.entry("RIGHT_SHIFT", 344), Map.entry("RIGHT_CONTROL", 345),
-            Map.entry("RIGHT_ALT", 346), Map.entry("RIGHT_SUPER", 347), Map.entry("MENU", 348));
+    private static final Map<String, Integer> NAMED = namedKeys();
+
+    private static Map<String, Integer> namedKeys() {
+        Map<String, Integer> keys = new HashMap<>(Map.ofEntries(
+                Map.entry("SPACE", 32), Map.entry("APOSTROPHE", 39), Map.entry("COMMA", 44),
+                Map.entry("MINUS", 45), Map.entry("PERIOD", 46), Map.entry("SLASH", 47),
+                Map.entry("SEMICOLON", 59), Map.entry("EQUAL", 61),
+                Map.entry("LEFT_BRACKET", 91), Map.entry("BACKSLASH", 92), Map.entry("RIGHT_BRACKET", 93),
+                Map.entry("GRAVE_ACCENT", 96),
+                Map.entry("ESCAPE", 256), Map.entry("ENTER", 257), Map.entry("TAB", 258),
+                Map.entry("BACKSPACE", 259), Map.entry("INSERT", 260), Map.entry("DELETE", 261),
+                Map.entry("RIGHT", 262), Map.entry("LEFT", 263), Map.entry("DOWN", 264), Map.entry("UP", 265),
+                Map.entry("PAGE_UP", 266), Map.entry("PAGE_DOWN", 267), Map.entry("HOME", 268), Map.entry("END", 269),
+                Map.entry("CAPS_LOCK", 280), Map.entry("SCROLL_LOCK", 281), Map.entry("NUM_LOCK", 282),
+                Map.entry("PRINT_SCREEN", 283), Map.entry("PAUSE", 284),
+                Map.entry("LEFT_SHIFT", 340), Map.entry("LEFT_CONTROL", 341), Map.entry("LEFT_ALT", 342),
+                Map.entry("LEFT_SUPER", 343), Map.entry("RIGHT_SHIFT", 344), Map.entry("RIGHT_CONTROL", 345),
+                Map.entry("RIGHT_ALT", 346), Map.entry("RIGHT_SUPER", 347), Map.entry("MENU", 348)));
+        for (int key = 'A'; key <= 'Z'; key++) {
+            keys.put(Character.toString(key), key);
+        }
+        for (int number = 1; number <= 25; number++) {
+            keys.put("F" + number, 289 + number);
+        }
+        Map<String, Integer> aliases = new HashMap<>();
+        keys.forEach((name, code) -> aliases.put("GLFW_KEY_" + name, code));
+        keys.putAll(aliases);
+        for (int key = '0'; key <= '9'; key++) {
+            keys.put("GLFW_KEY_" + Character.toString(key), key);
+        }
+        return Map.copyOf(keys);
+    }
 
     /** GLFW modifier bits, as accepted in the protocol's `modifiers` field. */
     public static final int MOD_SHIFT = 0x0001;
@@ -55,24 +73,9 @@ public class Keys {
         } catch (NumberFormatException ignored) {
             // Not a raw code; fall through to the name forms below.
         }
-        if (name.startsWith("GLFW_KEY_")) {
-            name = name.substring("GLFW_KEY_".length());
-        }
         Integer named = NAMED.get(name);
         if (named != null) {
             return named;
-        }
-        if (name.length() == 1) {
-            char character = name.charAt(0);
-            if (character >= 'A' && character <= 'Z') {
-                return character; // GLFW letter codes are the ASCII uppercase values.
-            }
-            if (character >= '0' && character <= '9') {
-                return character;
-            }
-        }
-        if (name.matches("F([1-9]|1\\d|2[0-5])")) {
-            return 289 + Integer.parseInt(name.substring(1)); // GLFW_KEY_F1 == 290
         }
         throw RpcException.invalidParams("Unknown key '" + raw + "'. Use a GLFW name such as 'GLFW_KEY_E', "
                 + "a single letter or digit, 'F3', a named key like 'ESCAPE', a raw integer key code, "
@@ -113,11 +116,12 @@ public class Keys {
     }
 
     public static int toNamedKeyCode(String raw) {
-        String name = raw.trim();
-        if (name.matches("[+-]?[0-9]+") && name.length() != 1) {
-            throw RpcException.invalidParams("Expected a named chord key, but got raw key code '" + raw + "'.");
+        Integer code = NAMED.get(raw.trim().toUpperCase(Locale.ROOT));
+        if (code == null) {
+            throw RpcException.invalidParams("Expected a GLFW key name such as 'A', 'F3' or 'GLFW_KEY_3', but got '"
+                    + raw + "'.");
         }
-        return name.matches("[0-9]") ? name.charAt(0) : toKeyCode(name);
+        return code;
     }
 
     public static InputConstants.Key toInputKey(int keyCode) {

@@ -33,8 +33,8 @@ the existing `gui` and `pixel` spaces and uses coordinates in `[0, width)` and `
 | `input.mouseDrag` | Optional `modifiers`. Requires an open screen and active window. Stops if the screen changes, releasing the button. |
 | `input.scroll` | Optional `modifiers` and `requireScreen`. |
 | `input.key` | Optional `modifiers` and `requireScreen`. Native keyboard dispatch supplies a GLFW scancode. A tap releases the key even if the press callback fails. |
-| `input.type` | Dispatches Unicode code points through the native keyboard handler. Stops typing when the screen changes. |
-| `input.chord` | `{keys: ["LEFT_CONTROL", "A"]}`. Accepts a non-empty array of distinct GLFW keyboard names. Presses in array order and releases in reverse order. |
+| `input.type` | Dispatches Unicode code points through the native keyboard handler. Stops before the next code point if the screen changes and returns `-32001`. |
+| `input.chord` | `{keys: ["LEFT_CONTROL", "A"]}`. Accepts a non-empty array of distinct GLFW keyboard names. Presses in array order and releases in reverse order. Uses `GLFW_KEY_3` for the number row. Stops before the next press if the screen changes and returns `-32001`. |
 
 `modifiers` is an integer mask with default 0. Combine Shift (1), Ctrl (2) and Alt (4) by addition.
 Synthetic key state is scoped to the input callback. `requireScreen` defaults to false and can
@@ -78,7 +78,8 @@ and `--profile` takes a Prism account profile. [Prism launcher source](https://g
 
 The JSON manifest supplies `instance` (Prism instance ID), `gameDir`, `loader`,
 `mcVersion`, `port`, `session`, `world`, `output` and `mods`. Each mod entry includes `file`
-(the exact jar filename), `sha256` and an optional `id` for an RPC hash cross-check. Use a
+(the exact jar filename), `sha256` and an optional `id`. Every JAR must match a live mod origin
+by path and SHA-256. An `id` restricts the match to that mod. Use a
 unique session value for the test and configure the same value in the instance. The manifest
 can supply `prism`, `prismDataDir`, `offline` and `profile` as defaults. Supply optional
 `itemFixtures` commands for the target version to check a written book containing

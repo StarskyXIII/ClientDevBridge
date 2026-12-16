@@ -53,6 +53,8 @@ function pidIsAlive() {
   }
 }
 
+const expectedJars = [];
+
 async function identify(expectedPid) {
   const hello = await bridge.hello;
   assert.equal(hello.protocol, 1);
@@ -62,12 +64,28 @@ async function identify(expectedPid) {
   assert(Number.isSafeInteger(hello.pid) && hello.pid > 0);
   if (expectedPid !== undefined) assert.equal(hello.pid, expectedPid);
   assert.equal(await canonical(hello.gameDir), gameDir);
-  const identity = await bridge.call('bridge.identity');
+  for (const capability of capabilities) assert(hello.capabilities?.includes(capability), 'Missing capability: ' + capability);
+  const identity = await bridge.call('bridge.identity', {hashes: true});
   for (const field of ['loader', 'mcVersion', 'session', 'pid']) {
     assert.equal(identity[field], hello[field]);
   }
   assert.equal(await canonical(identity.gameDir), gameDir);
-  return hello;
+  const liveJars = new Map();
+  for (const [id, mod] of Object.entries(identity.mods ?? {})) {
+    if (typeof mod.path !== 'string' || typeof mod.sha256 !== 'string') continue;
+    const file = await canonical(mod.path).catch(error => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      throw error;
+    });
+    if (!file) continue;
+    if (!liveJars.has(file)) liveJars.set(file, []);
+    liveJars.get(file).push({id, sha256: mod.sha256.toLowerCase()});
+  }
+  for (const {file, id, sha256} of expectedJars) {
+    assert(liveJars.get(file)?.some(mod => mod.sha256 === sha256 && (id === undefined || mod.id === id)),
+      'Live mod path and SHA-256 did not match: ' + file);
+  }
+  return {hello, identity};
 }
 
 const folder = path.resolve(manifest.output, new Date().toISOString().replaceAll(/[:.]/g, '-'));
@@ -125,7 +143,9 @@ try {
     assert.match(mod.sha256, /^[a-f0-9]{64}$/i);
     const file = await canonical(path.join(gameDir, 'mods', mod.file));
     assert.equal(path.dirname(file), await canonical(path.join(gameDir, 'mods')));
-    assert.equal(createHash('sha256').update(await fs.readFile(file)).digest('hex'), mod.sha256.toLowerCase(), mod.file);
+    const sha256 = mod.sha256.toLowerCase();
+    assert.equal(createHash('sha256').update(await fs.readFile(file)).digest('hex'), sha256, mod.file);
+    expectedJars.push({file, id: mod.id, sha256});
   }
   const args = [];
   const dataDir = values.dir ?? manifest.prismDataDir;
@@ -148,11 +168,10 @@ try {
     await sleep(500);
   }
   bridge = await Bridge.connect(manifest.port);
-  report.hello = await identify();
-  pid = report.hello.pid;
-  identified = true;
+  const {hello, identity} = await identify();
+  report.hello = hello;
+  pid = hello.pid;
   assert(pidIsAlive(), 'Expected a live Minecraft process');
-  for (const capability of capabilities) assert(report.hello.capabilities.includes(capability), capability);
   assert.equal(report.hello.evalEnabled, false);
   let status = await call('status');
   assert.equal(await canonical(status.gameDir), gameDir);
@@ -162,12 +181,10 @@ try {
     await sleep(500);
     status = await call('status');
   }
+  assert.equal(await canonical(status.gameDir), gameDir);
+  if (!identity.ready) assert.equal((await call('bridge.identity')).ready, true);
+  identified = true;
   await check('identity-and-disabled-eval', async () => {
-    const {mods, ready} = await call('bridge.identity', {hashes: true});
-    assert.equal(ready, true);
-    for (const mod of manifest.mods) {
-      if (mod.id) assert.equal(mods[mod.id]?.sha256, mod.sha256.toLowerCase(), mod.id);
-    }
     await assert.rejects(call('eval', {language: 'groovy', code: '1+1'}), /-32003/);
     return report.hello;
   });
@@ -345,6 +362,7 @@ try {
       if (bridge.socket.readyState !== WebSocket.OPEN) {
         bridge = await Bridge.connect(manifest.port);
         await identify(pid);
+        assert(pidIsAlive(), 'Expected a live Minecraft process');
         report.reconnectedForCleanup = true;
       }
       await call('world.leave', {}, 60000);

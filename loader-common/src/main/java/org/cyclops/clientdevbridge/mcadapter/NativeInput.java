@@ -8,6 +8,7 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
 public final class NativeInput {
@@ -65,25 +66,33 @@ public final class NativeInput {
             switch (action) {
                 case "press" -> keyEvent(key, GLFW.GLFW_PRESS);
                 case "release" -> keyEvent(key, GLFW.GLFW_RELEASE);
-                default -> dispatchChord(new int[] { key }, code -> keyEvent(code, GLFW.GLFW_PRESS),
+                default -> dispatchChord(new int[] { key }, () -> true,
+                        code -> keyEvent(code, GLFW.GLFW_PRESS),
                         code -> keyEvent(code, GLFW.GLFW_RELEASE));
             }
         });
     }
 
     static void chord(int[] keys) {
-        scoped(0, () -> dispatchChord(keys, code -> keyEvent(code, GLFW.GLFW_PRESS),
-                code -> keyEvent(code, GLFW.GLFW_RELEASE)));
+        Screen screen = ClientState.screen();
+        scoped(0, () -> dispatchChord(keys, () -> ClientState.screen() == screen,
+                code -> keyEvent(code, GLFW.GLFW_PRESS), code -> keyEvent(code, GLFW.GLFW_RELEASE)));
     }
 
     static void type(Screen screen, String text) {
         scoped(0, () -> {
-            var points = text.codePoints().iterator();
             long handle = Geometry.window().getWindow();
-            while (ClientState.screen() == screen && points.hasNext()) {
-                Minecraft.getInstance().keyboardHandler.charTyped(handle, points.nextInt(), 0);
-            }
+            dispatchText(text, () -> ClientState.screen() == screen,
+                    codePoint -> Minecraft.getInstance().keyboardHandler.charTyped(handle, codePoint, 0));
         });
+    }
+
+    static void dispatchText(String text, BooleanSupplier sameScreen, IntConsumer type) {
+        var points = text.codePoints().iterator();
+        while (points.hasNext()) {
+            requireSameScreen(sameScreen.getAsBoolean(), "typing");
+            type.accept(points.nextInt());
+        }
     }
 
     private static void movePointer(double x, double y) {
@@ -106,7 +115,11 @@ public final class NativeInput {
     }
 
     private static void requireSameScreen(Screen screen, String action) {
-        if (ClientState.screen() != screen) {
+        requireSameScreen(ClientState.screen() == screen, action);
+    }
+
+    private static void requireSameScreen(boolean sameScreen, String action) {
+        if (!sameScreen) {
             throw RpcException.illegalState("Screen changed during " + action + ".");
         }
     }
@@ -126,12 +139,17 @@ public final class NativeInput {
                 GLFW.glfwGetKeyScancode(key), action, modifiers);
     }
 
-    static void dispatchChord(int[] keys, IntConsumer press, IntConsumer release) {
+    static void dispatchChord(int[] keys, BooleanSupplier sameScreen, IntConsumer press, IntConsumer release) {
         int attempted = 0;
+        Throwable dispatchFailure = null;
         try {
             while (attempted < keys.length) {
+                requireSameScreen(sameScreen.getAsBoolean(), "chord");
                 press.accept(keys[attempted++]);
             }
+        } catch (RuntimeException | Error e) {
+            dispatchFailure = e;
+            throw e;
         } finally {
             // A callback may throw after updating vanilla state. Keep releasing the earlier keys.
             RuntimeException failure = null;
@@ -147,7 +165,12 @@ public final class NativeInput {
                 }
             }
             if (failure != null) {
-                throw failure;
+                if (dispatchFailure == null) {
+                    throw failure;
+                }
+                if (dispatchFailure != failure) {
+                    dispatchFailure.addSuppressed(failure);
+                }
             }
         }
     }

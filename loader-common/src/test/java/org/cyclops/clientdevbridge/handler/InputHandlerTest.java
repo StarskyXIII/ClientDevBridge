@@ -24,8 +24,8 @@ class InputHandlerTest {
     @Test
     void resolvesOnlyNamedChordKeysInOrder() {
         assertArrayEquals(new int[] { 341, 65, 51 }, InputHandler.chordKeys(JsonParser.parseString(
-                "{\"keys\":[\"LEFT_CONTROL\",\"A\",\"3\"]}").getAsJsonObject()));
-        for (String keys : new String[] { "[]", "[65]", "[\"65\"]", "[\"A\",\"GLFW_KEY_A\"]" }) {
+                "{\"keys\":[\"LEFT_CONTROL\",\"A\",\"GLFW_KEY_3\"]}").getAsJsonObject()));
+        for (String keys : new String[] { "[]", "[65]", "[\"3\"]", "[\"65\"]", "[\"６５\"]", "[\"٣\"]", "[\"A\",\"GLFW_KEY_A\"]" }) {
             var raw = JsonParser.parseString("{\"keys\":" + keys + "}").getAsJsonObject();
             assertEquals(-32602, assertThrows(RpcException.class, () -> InputHandler.chordKeys(raw)).getCode());
         }

@@ -14,13 +14,30 @@ class NativeInputTest {
     @Test
     void releasesTheAttemptedChordInReverseOrderEvenWhenPressFails() {
         List<Integer> events = new ArrayList<>();
-        assertThrows(IllegalStateException.class, () -> NativeInput.dispatchChord(new int[] { 340, 65, 66 },
+        assertThrows(IllegalStateException.class, () -> NativeInput.dispatchChord(new int[] { 340, 65, 66 }, () -> true,
                 key -> {
                     events.add(key);
                     if (key == 65) {
                         throw new IllegalStateException();
                     }
                 }, key -> events.add(-key)));
+        assertEquals(List.of(340, 65, -65, -340), events);
+    }
+
+    @Test
+    void stopsTypingBeforeTheNextCodePointWhenTheScreenChanges() {
+        List<Integer> typed = new ArrayList<>();
+        assertEquals(-32001, assertThrows(RpcException.class,
+                () -> NativeInput.dispatchText("😀AB", typed::isEmpty, typed::add)).getCode());
+        assertEquals(List.of(0x1F600), typed);
+    }
+
+    @Test
+    void stopsPressingAndReleasesOnlyDispatchedKeysWhenTheScreenChanges() {
+        List<Integer> events = new ArrayList<>();
+        assertEquals(-32001, assertThrows(RpcException.class,
+                () -> NativeInput.dispatchChord(new int[] { 340, 65, 66 }, () -> events.size() < 2,
+                        events::add, key -> events.add(-key))).getCode());
         assertEquals(List.of(340, 65, -65, -340), events);
     }
 
