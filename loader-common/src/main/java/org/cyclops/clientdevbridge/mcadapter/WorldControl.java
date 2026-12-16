@@ -95,11 +95,25 @@ public class WorldControl {
      */
     public static void leave() {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level != null) {
-            minecraft.level.disconnect();
-        }
-        minecraft.disconnect();
+        var level = minecraft.level;
+        var server = minecraft.getSingleplayerServer();
+        leave(level == null ? null : level::disconnect,
+                server == null ? null : () -> server.execute(() -> server.halt(false)),
+                minecraft::disconnect);
         minecraft.setScreen(null);
+    }
+
+    static void leave(@Nullable Runnable closeConnection, @Nullable Runnable requestServerShutdown,
+                      Runnable disconnectClient) {
+        if (closeConnection != null) {
+            closeConnection.run();
+        }
+        if (requestServerShutdown != null) {
+            // Disconnect pumps render-only frames until the server exits. Explicitly request a
+            // normal save and shutdown on the server thread, even if logout did not trigger it.
+            requestServerShutdown.run();
+        }
+        disconnectClient.run();
     }
 
     /**
