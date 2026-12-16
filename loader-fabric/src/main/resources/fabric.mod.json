@@ -18,6 +18,7 @@
   "accessWidener": "${mod_id}.accesswidener",
 
   "environment": "client",
+  "mixins": ["mixins.clientdevbridge.json"],
   "entrypoints": {
     "client": [
       "org.cyclops.clientdevbridge.ClientDevBridgeFabric"

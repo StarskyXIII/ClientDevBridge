@@ -16,10 +16,8 @@ import javax.annotation.Nullable;
 /**
  * Delivers synthetic input.
  *
- * Input goes to the open {@link Screen} through the same {@code GuiEventListener} methods GLFW
- * callbacks use, so widgets see exactly what a real click would produce. With no screen open the
- * input is in-world instead, and has to go through {@link KeyMapping} — there is no listener to
- * deliver a raw key event to.
+ * Screen input goes through Minecraft's input handlers. In-world clicks and bound actions use
+ * {@link KeyMapping}.
  *
  * All coordinates arriving here are already in GUI space; {@link Geometry} does the conversion.
  *
@@ -49,19 +47,13 @@ public class InputControl {
     }
 
     public static void mouseMove(double x, double y) {
-        // Minecraft recomputes hover state every frame from MouseHandler's own position, so it has
-        // to be written directly. Asking GLFW to move the cursor does not work: it is ignored while
-        // the window is not focused, which it never is under a virtual display. Without this the
-        // hovered slot, the hover highlight and any rendered tooltip keep tracking wherever the
-        // pointer physically is, and a screenshot shows that rather than what was asked for.
         Minecraft minecraft = Minecraft.getInstance();
-        Window window = minecraft.getWindow();
-        minecraft.mouseHandler.xpos = x * (double) window.getScreenWidth() / window.getGuiScaledWidth();
-        minecraft.mouseHandler.ypos = y * (double) window.getScreenHeight() / window.getGuiScaledHeight();
-
-        Screen screen = ClientState.screen();
-        if (screen != null) {
-            screen.mouseMoved(x, y);
+        if (ClientState.screen() != null) {
+            NativeInput.move(x, y);
+        } else {
+            Window window = minecraft.getWindow();
+            minecraft.mouseHandler.xpos = x * window.getScreenWidth() / window.getGuiScaledWidth();
+            minecraft.mouseHandler.ypos = y * window.getScreenHeight() / window.getGuiScaledHeight();
         }
     }
 
@@ -69,7 +61,8 @@ public class InputControl {
      * @return whether the click went to the world rather than to a screen, which the caller needs
      *         because the two settle at different times -- see {@link #useItem}
      */
-    public static boolean mouseClick(double x, double y, int button) {
+    public static boolean mouseClick(double x, double y, int button, int modifiers, boolean requireScreen) {
+        checkScreen(requireScreen, "clicking");
         Screen screen = ClientState.screen();
         if (screen == null) {
             // No screen: a click is an in-world attack (0) or use (1).
@@ -79,9 +72,7 @@ public class InputControl {
             KeyMapping.click(mapping.getDefaultKey());
             return true;
         }
-        mouseMove(x, y);
-        screen.mouseClicked(x, y, button);
-        screen.mouseReleased(x, y, button);
+        NativeInput.click(screen, x, y, button, modifiers);
         return false;
     }
 
@@ -129,15 +120,6 @@ public class InputControl {
     /**
      * Clicks a container slot with an explicit operation -- the shift-click that a plain
      * click cannot express.
-     *
-     * A screen decides what a click means before it acts: {@code AbstractContainerScreen.mouseClicked}
-     * works out which operation the button and the modifiers meant, and then calls
-     * {@code slotClicked}. The modifiers it reads come from the static {@code Screen.hasShiftDown()},
-     * which asks GLFW for the real keyboard state -- so no amount of synthetic input reaches it, and
-     * {@code mouseClicked} takes no modifiers to pass either. That whole route is closed.
-     *
-     * What is open is saying which operation was meant. {@code quick_move} <em>is</em> shift-click;
-     * naming it skips a guess rather than faking the input the guess is made from.
      *
      * The click is delivered through the screen's own {@code slotClicked}, the method a real click
      * reaches once the screen has worked the operation out, rather than straight to the game mode.
@@ -208,59 +190,41 @@ public class InputControl {
         return container;
     }
 
-    public static void mouseDrag(double fromX, double fromY, double toX, double toY, int button, int steps) {
+    public static void mouseDrag(double fromX, double fromY, double toX, double toY,
+                                 int button, int steps, int modifiers) {
         Screen screen = requireScreenFor("dragging");
         if (steps < 1) {
             throw RpcException.invalidParams("Parameter 'steps' must be at least 1, but was " + steps);
         }
-        mouseMove(fromX, fromY);
-        screen.mouseClicked(fromX, fromY, button);
-
-        double previousX = fromX;
-        double previousY = fromY;
-        for (int step = 1; step <= steps; step++) {
-            double progress = (double) step / steps;
-            double x = fromX + (toX - fromX) * progress;
-            double y = fromY + (toY - fromY) * progress;
-            screen.mouseDragged(x, y, button, x - previousX, y - previousY);
-            previousX = x;
-            previousY = y;
-        }
-
-        mouseMove(toX, toY);
-        screen.mouseReleased(toX, toY, button);
+        NativeInput.drag(screen, fromX, fromY, toX, toY, button, steps, modifiers);
     }
 
-    public static void scroll(double x, double y, double deltaX, double deltaY) {
+    public static void scroll(double x, double y, double deltaX, double deltaY, int modifiers,
+                              boolean requireScreen) {
+        checkScreen(requireScreen, "scrolling");
         Screen screen = ClientState.screen();
-        // With no screen open, scrolling is how a player changes hotbar slot -- refusing it was
-        // refusing the only thing scrolling does in the world.
         if (screen == null) {
             PlayerControl.scrollHotbar(deltaY);
             return;
         }
-        mouseMove(x, y);
-        screen.mouseScrolled(x, y, deltaX, deltaY);
+        NativeInput.scroll(screen, x, y, deltaX, deltaY, modifiers);
     }
 
     /**
      * @param action one of {@code press}, {@code release} or {@code tap}
      */
     public static void key(InputConstants.Key key, String action, int modifiers) {
+        key(key, action, modifiers, false);
+    }
+
+    public static void key(InputConstants.Key key, String action, int modifiers, boolean requireScreen) {
+        checkScreen(requireScreen, "key input");
         Screen screen = ClientState.screen();
         // A screen takes keyboard events by code. A mouse binding has no code to give it, so those
         // go down the binding path even with a screen open -- they would otherwise be delivered as
         // whichever keyboard key happens to share the button's number.
         if (screen != null && key.getType() == InputConstants.Type.KEYSYM) {
-            int keyCode = key.getValue();
-            switch (action) {
-                case "press" -> screen.keyPressed(keyCode, -1, modifiers);
-                case "release" -> screen.keyReleased(keyCode, -1, modifiers);
-                default -> {
-                    screen.keyPressed(keyCode, -1, modifiers);
-                    screen.keyReleased(keyCode, -1, modifiers);
-                }
-            }
+            NativeInput.key(key.getValue(), action, modifiers);
             return;
         }
 
@@ -292,12 +256,17 @@ public class InputControl {
     }
 
     public static void type(String text) {
-        Screen screen = requireScreenFor("typing");
-        text.codePoints().forEach(codePoint -> {
-            for (char character : Character.toChars(codePoint)) {
-                screen.charTyped(character, 0);
-            }
-        });
+        NativeInput.type(requireScreenFor("typing"), text);
+    }
+
+    public static void chord(int[] keys) {
+        NativeInput.chord(keys);
+    }
+
+    private static void checkScreen(boolean required, String action) {
+        if (required) {
+            requireScreenFor(action);
+        }
     }
 
     private static Screen requireScreenFor(String what) {

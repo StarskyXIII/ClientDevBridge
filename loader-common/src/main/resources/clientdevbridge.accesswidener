@@ -20,3 +20,8 @@ accessible field net/minecraft/client/gui/components/AbstractSliderButton value 
 # always the case under Xvfb.
 accessible field net/minecraft/client/MouseHandler xpos D
 accessible field net/minecraft/client/MouseHandler ypos D
+accessible method net/minecraft/client/MouseHandler onMove (JDD)V
+accessible method net/minecraft/client/MouseHandler onPress (JIII)V
+accessible method net/minecraft/client/MouseHandler onScroll (JDD)V
+accessible method net/minecraft/client/MouseHandler handleAccumulatedMovement ()V
+accessible method net/minecraft/client/KeyboardHandler charTyped (JII)V

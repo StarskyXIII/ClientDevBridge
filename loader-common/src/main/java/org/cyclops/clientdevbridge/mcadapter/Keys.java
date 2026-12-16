@@ -112,6 +112,14 @@ public class Keys {
         };
     }
 
+    public static int toNamedKeyCode(String raw) {
+        String name = raw.trim();
+        if (name.matches("[+-]?[0-9]+") && name.length() != 1) {
+            throw RpcException.invalidParams("Expected a named chord key, but got raw key code '" + raw + "'.");
+        }
+        return name.matches("[0-9]") ? name.charAt(0) : toKeyCode(name);
+    }
+
     public static InputConstants.Key toInputKey(int keyCode) {
         return InputConstants.Type.KEYSYM.getOrCreate(keyCode);
     }

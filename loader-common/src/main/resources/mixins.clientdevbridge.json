@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.cyclops.clientdevbridge.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["HeldKeyMixin", "ScreenModifiersMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

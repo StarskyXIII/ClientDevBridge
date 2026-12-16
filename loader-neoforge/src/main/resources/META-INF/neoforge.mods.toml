@@ -21,3 +21,6 @@ description="${description}"
     versionRange="[${minecraft_version},]"
     ordering="NONE"
     side="CLIENT"
+
+[[mixins]]
+config="mixins.clientdevbridge.json"

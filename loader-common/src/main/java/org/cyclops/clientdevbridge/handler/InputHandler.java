@@ -1,5 +1,6 @@
 package org.cyclops.clientdevbridge.handler;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.cyclops.clientdevbridge.mcadapter.ClientState;
 import org.cyclops.clientdevbridge.mcadapter.ClientThread;
@@ -26,20 +27,22 @@ public class InputHandler {
 
     public static void register(Dispatcher dispatcher) {
         dispatcher.register("input.mouseMove", raw -> {
-            Point point = point(raw, "x", "y");
-            return ClientThread.run(() -> InputControl.mouseMove(point.x(), point.y()))
-                    .thenApply(ignored -> afterInput());
+            return ClientThread.run(() -> {
+                Point point = point(raw, "x", "y");
+                InputControl.mouseMove(point.x(), point.y());
+            })
+                    .thenCompose(ignored -> ClientThread.submit(InputHandler::afterInput));
         });
 
         dispatcher.register("input.mouseClick", raw -> {
             Params params = new Params(raw);
-            Point point = point(raw, "x", "y");
-            int button = params.getInt("button", 0);
-            if (button < 0 || button > 7) {
-                throw RpcException.invalidParams("Parameter 'button' must be 0 (left), 1 (right) or 2 (middle), "
-                        + "but was " + button);
-            }
-            return ClientThread.submit(() -> InputControl.mouseClick(point.x(), point.y(), button))
+            int button = mouseButton(params);
+            int modifiers = modifiers(params);
+            boolean requireScreen = params.getBoolean("requireScreen", false);
+            return ClientThread.submit(() -> {
+                Point point = point(raw, "x", "y");
+                return InputControl.mouseClick(point.x(), point.y(), button, modifiers, requireScreen);
+            })
                     .thenCompose(InputHandler::settle);
         });
 
@@ -109,25 +112,31 @@ public class InputHandler {
             String space = Geometry.requireSpace(params.getString("space", Geometry.SPACE_GUI));
             double[] from = params.getNumberArray("from", 2);
             double[] to = params.getNumberArray("to", 2);
-            int button = params.getInt("button", 0);
+            int button = mouseButton(params);
+            int modifiers = modifiers(params);
             int steps = params.getInt("steps", 8);
             // Both ends go through the same check every other input command uses. This one used to
             // convert the coordinates directly, so a drag to 9999,9999 dropped whatever it was
             // carrying on the floor and reported success.
-            Point start = point(from[0], from[1], space);
-            Point end = point(to[0], to[1], space);
-            return ClientThread.run(() -> InputControl.mouseDrag(
-                            start.x(), start.y(), end.x(), end.y(), button, steps))
-                    .thenApply(ignored -> afterInput());
+            return ClientThread.run(() -> {
+                Point start = point(from[0], from[1], space);
+                Point end = point(to[0], to[1], space);
+                InputControl.mouseDrag(start.x(), start.y(), end.x(), end.y(), button, steps, modifiers);
+            })
+                    .thenCompose(ignored -> ClientThread.submit(InputHandler::afterInput));
         });
 
         dispatcher.register("input.scroll", raw -> {
             Params params = new Params(raw);
-            Point point = point(raw, "x", "y");
+            int modifiers = modifiers(params);
+            boolean requireScreen = params.getBoolean("requireScreen", false);
             double deltaX = params.getDouble("dx", 0);
             double deltaY = params.getDouble("dy");
-            return ClientThread.run(() -> InputControl.scroll(point.x(), point.y(), deltaX, deltaY))
-                    .thenApply(ignored -> afterInput());
+            return ClientThread.run(() -> {
+                Point point = point(raw, "x", "y");
+                InputControl.scroll(point.x(), point.y(), deltaX, deltaY, modifiers, requireScreen);
+            })
+                    .thenCompose(ignored -> ClientThread.submit(InputHandler::afterInput));
         });
 
         // Resolved through toBinding rather than toKeyCode, so the action names reach this too:
@@ -135,21 +144,26 @@ public class InputHandler {
         // input.hold accepts them was a distinction with no reason behind it.
         dispatcher.register("input.key", raw -> {
             Params params = new Params(raw);
-            com.mojang.blaze3d.platform.InputConstants.Key key =
-                    Keys.toBinding(params.raw().get("key").isJsonPrimitive()
-                            && params.raw().get("key").getAsJsonPrimitive().isNumber()
-                            ? String.valueOf(params.getInt("key"))
-                            : params.getString("key"));
+            JsonElement key = raw.get("key");
+            String name = key != null && key.isJsonPrimitive() && key.getAsJsonPrimitive().isNumber()
+                    ? String.valueOf(params.getInt("key"))
+                    : params.getString("key");
             String action = params.getEnum("action", "tap", "press", "release", "tap");
-            int modifiers = params.getInt("modifiers", 0);
-            return ClientThread.run(() -> InputControl.key(key, action, modifiers))
-                    .thenApply(ignored -> afterInput());
+            int modifiers = modifiers(params);
+            boolean requireScreen = params.getBoolean("requireScreen", false);
+            return ClientThread.run(() -> InputControl.key(Keys.toBinding(name), action, modifiers, requireScreen))
+                    .thenCompose(ignored -> ClientThread.submit(InputHandler::afterInput));
+        });
+
+        dispatcher.register("input.chord", raw -> {
+            int[] keys = chordKeys(raw);
+            return ClientThread.run(() -> InputControl.chord(keys)).thenCompose(ignored -> ClientThread.submit(InputHandler::afterInput));
         });
 
         dispatcher.register("input.type", raw -> {
             String text = new Params(raw).getString("text");
             return ClientThread.run(() -> InputControl.type(text))
-                    .thenApply(ignored -> afterInput());
+                    .thenCompose(ignored -> ClientThread.submit(InputHandler::afterInput));
         });
 
         dispatcher.register("input.hold", raw -> {
@@ -163,7 +177,7 @@ public class InputHandler {
             return ClientThread.run(() -> InputControl.setKeyHeld(key, true))
                     .thenCompose(ignored -> McAdapter.tickClock().afterTicks(ticks))
                     .thenCompose(ignored -> ClientThread.run(() -> InputControl.setKeyHeld(key, false)))
-                    .thenApply(ignored -> afterInput());
+                    .thenCompose(ignored -> ClientThread.submit(InputHandler::afterInput));
         });
     }
 
@@ -197,6 +211,45 @@ public class InputHandler {
         result.addProperty("screenClass", ClientState.screenClass());
         result.add("mouse", Json.arrayOfNumbers(InputControl.getMouseX(), InputControl.getMouseY()));
         return result;
+    }
+
+    static int modifiers(Params params) {
+        double raw = params.getDouble("modifiers", 0);
+        int modifiers = (int) raw;
+        if (raw != modifiers || (modifiers & ~7) != 0) {
+            throw RpcException.invalidParams("Parameter 'modifiers' must use Shift (1), Ctrl (2), or Alt (4), "
+                    + "but was " + raw);
+        }
+        return modifiers;
+    }
+
+    static int[] chordKeys(JsonObject raw) {
+        JsonElement keys = raw.get("keys");
+        if (keys == null || !keys.isJsonArray() || keys.getAsJsonArray().isEmpty()) {
+            throw RpcException.invalidParams("Parameter 'keys' must be a non-empty array of key names, but was " + keys);
+        }
+        var array = keys.getAsJsonArray();
+        var codes = new int[array.size()];
+        var unique = new java.util.HashSet<Integer>();
+        for (int i = 0; i < array.size(); i++) {
+            JsonElement key = array.get(i);
+            if (!key.isJsonPrimitive() || !key.getAsJsonPrimitive().isString()) {
+                throw RpcException.invalidParams("Expected a key name at keys[" + i + "], but got " + key);
+            }
+            codes[i] = Keys.toNamedKeyCode(key.getAsString());
+            if (!unique.add(codes[i])) {
+                throw RpcException.invalidParams("Duplicate chord key " + key);
+            }
+        }
+        return codes;
+    }
+
+    private static int mouseButton(Params params) {
+        int button = params.getInt("button", 0);
+        if (button < 0 || button > 7) {
+            throw RpcException.invalidParams("Parameter 'button' must be between 0 and 7, but was " + button);
+        }
+        return button;
     }
 
     private record Point(double x, double y) {
